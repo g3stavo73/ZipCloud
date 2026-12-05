@@ -94,7 +94,10 @@
 
           <div class="profile-card__foot">
             @if (isProfileActive(profile.id)) {
-              <span class="pill pill--running"><span class="pill__dot"></span>Active</span>
+              <span class="pill pill--running"
+                ><span class="pill__dot"></span>Active ·
+                {{ profileActiveCount(profile.id) }} running</span
+              >
             } @else {
               <span class="status-line"
                 ><span class="pill__dot" style="background: var(--success)"></span>Available
@@ -105,11 +108,10 @@
               class="btn btn--sm"
               [class.btn--primary]="!isProfileActive(profile.id)"
               type="button"
-              [disabled]="isProfileActive(profile.id)"
               (click)="start(profile.id)"
             >
-              <app-icon [name]="isProfileActive(profile.id) ? 'check' : 'play'" />
-              {{ isProfileActive(profile.id) ? 'Running' : 'Start' }}
+              <app-icon name="play" />
+              {{ isProfileActive(profile.id) ? 'Start another' : 'Start' }}
             </button>
           </div>
         </article>

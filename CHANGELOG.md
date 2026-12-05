@@ -5,6 +5,20 @@ All notable changes to ZipCloud are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Durable SQLite-backed allocations and jobs in the control plane; state now survives restarts.
+- Tenant-scoped allocation ids separate from profile SKUs, so one profile can have multiple machines.
+- Provider adapter boundary with a clearly labelled local-development stub.
+- Optional `X-API-Key` authentication, tenant scoping and restricted CORS configuration.
+- Control-plane integration tests covering multiple allocations, stop semantics, job cancellation and API-key auth.
+- Dashboard support for allocation-based machine data and multiple machines per profile.
+
+### Changed
+
+- `POST /machines/stop` now requires an allocation id or an explicit `?all=true`; it no longer stops the fleet implicitly.
+- The dashboard reloads the live fleet after a stop instead of leaving a stale local row.
+
 ### Fixed
 
 - Live-mode machine starts now refresh the control plane fleet instead of adding a duplicate

@@ -40,6 +40,18 @@ describe('ZipCloudApi demo mode', () => {
     expect(api.machines().at(-1)?.startedAt).toBeTruthy();
   });
 
+  it('allows multiple machines for the same profile', async () => {
+    const api = TestBed.inject(ZipCloudApi);
+    const before = api.machines().filter((machine) => machine.profileId === 'gpu-rtx4090').length;
+
+    await api.startMachine('gpu-rtx4090');
+    await api.startMachine('gpu-rtx4090');
+
+    expect(api.machines().filter((machine) => machine.profileId === 'gpu-rtx4090')).toHaveLength(
+      before + 2,
+    );
+  });
+
   it('stops a running machine and clears its uptime', async () => {
     const api = TestBed.inject(ZipCloudApi);
 

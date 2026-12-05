@@ -79,7 +79,7 @@ npm run build
 zipcloud/
 ├── dashboard/   Angular 22 control panel (the console)
 ├── ui/          @zipcloud/ui — React widgets + custom elements
-├── core/        Rust agent, scheduler and zipcloud CLI
+├── core/        Rust CLI and future node agent
 ├── native/      C++ modules and Unreal Engine integration
 ├── control/     C# control plane API and Windows service
 ├── scripts/     Python provisioning, benchmarks and training helpers
@@ -89,14 +89,15 @@ zipcloud/
 
 ### Monorepo scripts
 
-| Command             | What it does                                             |
-| ------------------- | -------------------------------------------------------- |
-| `npm run dev`       | Builds the widgets, then serves the dashboard on `:4200` |
-| `npm run build`     | Production builds for the widgets and dashboard          |
-| `npm test`          | Runs the UI and dashboard Vitest suites                  |
-| `npm run typecheck` | TypeScript checks for both packages                      |
-| `npm run ui:build`  | Builds only `@zipcloud/ui`                               |
-| `npm run format`    | Formats the repo with Prettier                           |
+| Command                                                   | What it does                                             |
+| --------------------------------------------------------- | -------------------------------------------------------- |
+| `npm run dev`                                             | Builds the widgets, then serves the dashboard on `:4200` |
+| `npm run build`                                           | Production builds for the widgets and dashboard          |
+| `npm test`                                                | Runs the UI and dashboard Vitest suites                  |
+| `npm run typecheck`                                       | TypeScript checks for both packages                      |
+| `npm run ui:build`                                        | Builds only `@zipcloud/ui`                               |
+| `npm run format`                                          | Formats the repo with Prettier                           |
+| `dotnet test control.tests/ZipCloud.Control.Tests.csproj` | Runs the control-plane integration tests                 |
 
 ## Reusable widgets
 
@@ -160,18 +161,21 @@ ZipCloudApi  ──HTTP──▶  C# control plane  ──▶  providers
 
 - **Angular** owns routing, the shell and all console screens.
 - **React** is limited to reusable visual widgets, exposed as custom elements.
-- **C#** owns the control plane API and provider integration.
-- **Rust** runs on rented machines as the scheduler and job agent.
-- **C++** handles native Unreal and GPU work.
-- **Python** provisions machines, benchmarks and assists training.
+- **C#** owns the control plane API, durable allocation state and the provider adapter boundary.
+- **Rust** provides the `zipcloud` CLI and is the starting point for a node agent; it does not schedule or execute jobs yet.
+- **C++** handles native Unreal and GPU work; the current module is a stub.
+- **Python** provides provisioning and benchmark scaffolds.
 
 More detail: [docs/architecture.md](docs/architecture.md). Brand assets and palette: [docs/brand](docs/brand).
 
 ## Status
 
-The frontend is functional end-to-end against demo data. Machine list, start and stop are wired to the C# control
-plane. Jobs and usage endpoints exist there but the console still runs them in demo mode; invoice APIs, real
-provider provisioning and authentication remain backend work.
+The frontend is functional end-to-end against demo data. Machine start/stop now creates durable,
+tenant-scoped allocations in SQLite and goes through a provider adapter; the only adapter is a
+local development stub. Optional API-key authentication and restricted CORS are in place, but OIDC,
+RBAC and network isolation are not. Jobs and usage remain durable control-plane records, while the
+console still runs jobs in demo mode. Real provider provisioning, scheduling/execution, object storage
+and invoice APIs remain backend work.
 
 ## License
 

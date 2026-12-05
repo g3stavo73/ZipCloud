@@ -72,9 +72,22 @@ export interface Health {
 
 export interface ControlMachine {
   id: string;
-  gpu: string;
-  ramGb: number;
+  profileId: string;
+  name: string;
   status: string;
+  provider: string;
+  providerInstanceId?: string;
+  region: string;
+  gpu: string;
+  vramGb: number;
+  cpu: string;
+  ramGb: number;
+  storageGb: number;
+  hourlyRate: number;
+  createdAt: string;
+  startedAt?: string;
+  stoppedAt?: string;
+  lastError?: string;
 }
 
 export interface NewJobRequest {

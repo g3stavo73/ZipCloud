@@ -30,6 +30,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - run: dotnet build control/ZipCloud.Control.csproj -warnaserror
+      - run: dotnet test control.tests/ZipCloud.Control.Tests.csproj
 
   core:
     name: Core agent

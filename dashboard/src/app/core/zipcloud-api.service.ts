@@ -169,20 +169,6 @@ export class ZipCloudApi implements OnDestroy {
     const profile = this.profiles.find((item) => item.id === profileId);
     if (!profile) return false;
 
-    const alreadyActive = this.machines().find(
-      (machine) =>
-        machine.profileId === profileId &&
-        (machine.status === 'running' || machine.status === 'starting'),
-    );
-    if (alreadyActive) {
-      this.toast.push(
-        'info',
-        'Machine already active',
-        `${alreadyActive.name} is already running.`,
-      );
-      return false;
-    }
-
     if (this.mode() === 'live') {
       try {
         await firstValueFrom(
@@ -259,14 +245,16 @@ export class ZipCloudApi implements OnDestroy {
             .post(`${this.baseUrl()}/machines/stop?id=${encodeURIComponent(id)}`, {})
             .pipe(timeout(5000)),
         );
+        await this.loadMachines();
+        this.toast.push('info', 'Machine stopped', `${machine.name} was released.`);
       } catch {
         this.toast.push(
           'error',
           'Control plane rejected the request',
           'The machine may still be running.',
         );
-        return;
       }
+      return;
     }
 
     this.machines.update((machines) =>
@@ -496,7 +484,7 @@ export class ZipCloudApi implements OnDestroy {
   }
 
   private fromControl(machine: ControlMachine): Machine {
-    const profile = this.profileFor(machine.id) ?? this.profiles[0];
+    const profile = this.profileFor(machine.profileId ?? machine.id) ?? this.profiles[0];
     const status: MachineStatus =
       machine.status === 'running' || machine.status === 'starting' || machine.status === 'stopping'
         ? machine.status
@@ -505,23 +493,19 @@ export class ZipCloudApi implements OnDestroy {
     const now = new Date().toISOString();
     return {
       id: machine.id,
-      name: machine.id,
+      name: machine.name || machine.id,
       profileId: profile.id,
       status,
-      region: profile.region,
+      region: machine.region || profile.region,
       gpu: machine.gpu || profile.gpu,
-      vramGb: profile.vramGb,
-      cpu: profile.cpu,
+      vramGb: machine.vramGb || profile.vramGb,
+      cpu: machine.cpu || profile.cpu,
       ramGb: machine.ramGb || profile.ramGb,
-      storageGb: profile.storageGb,
-      hourlyRate: profile.hourlyRate,
+      storageGb: machine.storageGb || profile.storageGb,
+      hourlyRate: machine.hourlyRate ?? profile.hourlyRate,
       startedAt:
-        status === 'running'
-          ? existing?.status === 'running'
-            ? existing.startedAt
-            : now
-          : undefined,
-      statusChangedAt: existing?.status === status ? existing.statusChangedAt : now,
+        status === 'running' ? (machine.startedAt ?? existing?.startedAt ?? now) : undefined,
+      statusChangedAt: machine.startedAt ?? existing?.statusChangedAt ?? now,
       utilization:
         status === 'running'
           ? existing?.status === 'running'

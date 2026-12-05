@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -64,14 +57,6 @@ export class App {
     if (this.api.status() === 'connecting') return 'Connecting';
     return 'Demo';
   });
-
-  constructor() {
-    effect(() => {
-      if (typeof document !== 'undefined') {
-        document.title = `${this.pageTitle()} · ZipCloud`;
-      }
-    });
-  }
 
   toggleNav(): void {
     this.navOpen.update((open) => !open);

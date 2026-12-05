@@ -52,13 +52,17 @@ export class MachinesPage {
     void this.api.stopMachine(machineId);
   }
 
-  isProfileActive(profileId: string): boolean {
+  profileActiveCount(profileId: string): number {
     return this.api
       .machines()
-      .some(
+      .filter(
         (machine) =>
           machine.profileId === profileId &&
           (machine.status === 'running' || machine.status === 'starting'),
-      );
+      ).length;
+  }
+
+  isProfileActive(profileId: string): boolean {
+    return this.profileActiveCount(profileId) > 0;
   }
 }

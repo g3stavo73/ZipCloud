@@ -168,7 +168,7 @@ fn main() {
         Commands::Stop { id } => {
             let path = match id {
                 Some(i) => format!("/machines/stop?id={}", encode(&i)),
-                None => "/machines/stop".to_string(),
+                None => "/machines/stop?all=true".to_string(),
             };
             match api_post(&path, None) {
                 Ok(r) => println!("stopped: {r}"),

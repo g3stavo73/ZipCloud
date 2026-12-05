@@ -1,6 +1,6 @@
 # core — Rust
 
-ZipCloud core agent. Owns the CLI `zipcloud`, the scheduler and machine control.
+ZipCloud core CLI. The `zipcloud` binary talks to the control plane; scheduling and node-agent execution are not implemented yet.
 
 Build:
 

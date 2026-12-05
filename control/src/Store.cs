@@ -1,0 +1,327 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace ZipCloud.Control;
+
+public sealed class Store
+{
+    private readonly string _connectionString;
+
+    public Store(string databasePath)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
+        if (!string.IsNullOrWhiteSpace(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+        }.ToString();
+    }
+
+    public void Initialize()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            PRAGMA journal_mode = WAL;
+
+            CREATE TABLE IF NOT EXISTS allocations (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                status TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                provider_instance_id TEXT NULL,
+                region TEXT NOT NULL,
+                gpu TEXT NOT NULL,
+                vram_gb INTEGER NOT NULL,
+                cpu TEXT NOT NULL,
+                ram_gb INTEGER NOT NULL,
+                storage_gb INTEGER NOT NULL,
+                hourly_rate REAL NOT NULL,
+                created_at TEXT NOT NULL,
+                started_at TEXT NULL,
+                stopped_at TEXT NULL,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_allocations_tenant_status
+                ON allocations (tenant_id, status, created_at);
+
+            CREATE TABLE IF NOT EXISTS jobs (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                profile_id TEXT NOT NULL,
+                allocation_id TEXT NULL,
+                status TEXT NOT NULL,
+                progress REAL NOT NULL,
+                queued_at TEXT NOT NULL,
+                started_at TEXT NULL,
+                finished_at TEXT NULL,
+                cost REAL NOT NULL,
+                last_error TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_jobs_tenant_queued
+                ON jobs (tenant_id, queued_at);
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    public List<Allocation> ListAllocations(string tenantId, bool includeInactive = false)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, profile_id, name, status, provider, provider_instance_id,
+                   region, gpu, vram_gb, cpu, ram_gb, storage_gb, hourly_rate,
+                   created_at, started_at, stopped_at, last_error
+            FROM allocations
+            WHERE tenant_id = $tenant
+            ORDER BY created_at DESC;
+            """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        var results = new List<Allocation>();
+        while (reader.Read())
+        {
+            var allocation = ReadAllocation(reader);
+            if (includeInactive || AllocationStatus.IsActive(allocation.Status))
+            {
+                results.Add(allocation);
+            }
+        }
+        return results;
+    }
+
+    public Allocation? GetAllocation(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, profile_id, name, status, provider, provider_instance_id,
+                   region, gpu, vram_gb, cpu, ram_gb, storage_gb, hourly_rate,
+                   created_at, started_at, stopped_at, last_error
+            FROM allocations
+            WHERE id = $id AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadAllocation(reader) : null;
+    }
+
+    public void InsertAllocation(Allocation allocation)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO allocations (
+                id, tenant_id, profile_id, name, status, provider, provider_instance_id,
+                region, gpu, vram_gb, cpu, ram_gb, storage_gb, hourly_rate,
+                created_at, started_at, stopped_at, last_error
+            ) VALUES (
+                $id, $tenant, $profile, $name, $status, $provider, $provider_instance,
+                $region, $gpu, $vram, $cpu, $ram, $storage, $rate,
+                $created, $started, $stopped, $error
+            );
+            """;
+        AddAllocationParameters(command, allocation);
+        command.ExecuteNonQuery();
+    }
+
+    public void UpdateAllocation(Allocation allocation)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE allocations SET
+                profile_id = $profile,
+                name = $name,
+                status = $status,
+                provider = $provider,
+                provider_instance_id = $provider_instance,
+                region = $region,
+                gpu = $gpu,
+                vram_gb = $vram,
+                cpu = $cpu,
+                ram_gb = $ram,
+                storage_gb = $storage,
+                hourly_rate = $rate,
+                started_at = $started,
+                stopped_at = $stopped,
+                last_error = $error
+            WHERE id = $id AND tenant_id = $tenant;
+            """;
+        AddAllocationParameters(command, allocation);
+        command.ExecuteNonQuery();
+    }
+
+    public List<Job> ListJobs(string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
+                   queued_at, started_at, finished_at, cost, last_error
+            FROM jobs
+            WHERE tenant_id = $tenant
+            ORDER BY queued_at DESC;
+            """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        var results = new List<Job>();
+        while (reader.Read())
+        {
+            results.Add(ReadJob(reader));
+        }
+        return results;
+    }
+
+    public Job? GetJob(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
+                   queued_at, started_at, finished_at, cost, last_error
+            FROM jobs
+            WHERE id = $id AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadJob(reader) : null;
+    }
+
+    public void InsertJob(Job job)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO jobs (
+                id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
+                queued_at, started_at, finished_at, cost, last_error
+            ) VALUES (
+                $id, $tenant, $name, $kind, $profile, $allocation, $status, $progress,
+                $queued, $started, $finished, $cost, $error
+            );
+            """;
+        AddJobParameters(command, job);
+        command.ExecuteNonQuery();
+    }
+
+    public void UpdateJob(Job job)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE jobs SET
+                name = $name,
+                kind = $kind,
+                profile_id = $profile,
+                allocation_id = $allocation,
+                status = $status,
+                progress = $progress,
+                queued_at = $queued,
+                started_at = $started,
+                finished_at = $finished,
+                cost = $cost,
+                last_error = $error
+            WHERE id = $id AND tenant_id = $tenant;
+            """;
+        AddJobParameters(command, job);
+        command.ExecuteNonQuery();
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    private static Allocation ReadAllocation(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            reader.IsDBNull(6) ? null : reader.GetString(6),
+            reader.GetString(7),
+            reader.GetString(8),
+            reader.GetInt32(9),
+            reader.GetString(10),
+            reader.GetInt32(11),
+            reader.GetInt32(12),
+            (decimal)reader.GetDouble(13),
+            DateTimeOffset.Parse(reader.GetString(14), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(15) ? null : DateTimeOffset.Parse(reader.GetString(15), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(16) ? null : DateTimeOffset.Parse(reader.GetString(16), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(17) ? null : reader.GetString(17));
+
+    private static Job ReadJob(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.GetString(6),
+            reader.GetDouble(7),
+            DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            (decimal)reader.GetDouble(11),
+            reader.IsDBNull(12) ? null : reader.GetString(12));
+
+    private static void AddAllocationParameters(SqliteCommand command, Allocation allocation)
+    {
+        command.Parameters.AddWithValue("$id", allocation.Id);
+        command.Parameters.AddWithValue("$tenant", allocation.TenantId);
+        command.Parameters.AddWithValue("$profile", allocation.ProfileId);
+        command.Parameters.AddWithValue("$name", allocation.Name);
+        command.Parameters.AddWithValue("$status", allocation.Status);
+        command.Parameters.AddWithValue("$provider", allocation.Provider);
+        command.Parameters.AddWithValue("$provider_instance", (object?)allocation.ProviderInstanceId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$region", allocation.Region);
+        command.Parameters.AddWithValue("$gpu", allocation.Gpu);
+        command.Parameters.AddWithValue("$vram", allocation.VramGb);
+        command.Parameters.AddWithValue("$cpu", allocation.Cpu);
+        command.Parameters.AddWithValue("$ram", allocation.RamGb);
+        command.Parameters.AddWithValue("$storage", allocation.StorageGb);
+        command.Parameters.AddWithValue("$rate", (double)allocation.HourlyRate);
+        command.Parameters.AddWithValue("$created", allocation.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$started", (object?)allocation.StartedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$stopped", (object?)allocation.StoppedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$error", (object?)allocation.LastError ?? DBNull.Value);
+    }
+
+    private static void AddJobParameters(SqliteCommand command, Job job)
+    {
+        command.Parameters.AddWithValue("$id", job.Id);
+        command.Parameters.AddWithValue("$tenant", job.TenantId);
+        command.Parameters.AddWithValue("$name", job.Name);
+        command.Parameters.AddWithValue("$kind", job.Kind);
+        command.Parameters.AddWithValue("$profile", job.ProfileId);
+        command.Parameters.AddWithValue("$allocation", (object?)job.AllocationId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$status", job.Status);
+        command.Parameters.AddWithValue("$progress", job.Progress);
+        command.Parameters.AddWithValue("$queued", job.QueuedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$started", (object?)job.StartedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$finished", (object?)job.FinishedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$cost", (double)job.Cost);
+        command.Parameters.AddWithValue("$error", (object?)job.LastError ?? DBNull.Value);
+    }
+}

@@ -1,29 +1,39 @@
-using System.Collections.Concurrent;
-
-// ZipCloud control plane API (.NET 8, minimal API).
-// Contract matches dashboard/src/app/core/zipcloud-api.service.ts :
-//   GET  /health                         -> { service, status, version }
-//   GET  /profiles                       -> MachineProfile[]
-//   GET  /machines                       -> ControlMachine[] { id, gpu, ramGb, status }
-//   POST /machines/start?profile=<id>    -> starts that profile's machine
-//   POST /machines/stop?id=<id>          -> stops that machine (id may also be
-//                                            passed as ?profile= or ?machineId=)
-//   POST /machines/{id}/stop             -> stops that machine
-//   GET  /jobs, POST /jobs, POST /jobs/{id}/cancel, POST /jobs/{id}/retry
-//   GET  /usage                          -> DailyUsage[] (last 14 days)
-//
-// Machine ids ARE profile ids (gpu-rtx4090, gpu-rtx3090, gpu-a100-80,
-// cpu-build). The dashboard maps a machine to its profile by machine.id,
-// so returning any other id breaks the profile lookup in fromControl().
+using ZipCloud.Control;
 
 var builder = WebApplication.CreateBuilder(args);
+
+var corsOrigins = (builder.Configuration["ZIPCLOUD_CORS_ORIGINS"]
+        ?? "http://localhost:4200,http://127.0.0.1:4200")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+if (corsOrigins.Length == 0)
+{
+    corsOrigins = ["http://localhost:4200"];
+}
+
 builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy =>
-        policy.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader()));
-var app = builder.Build();
-app.UseCors();
+        policy.WithOrigins(corsOrigins)
+            .AllowAnyMethod()
+            .AllowAnyHeader()));
 
-// ---------------------------------------------------------------- profiles
+var app = builder.Build();
+var provider = Providers.Create(builder.Configuration["ZIPCLOUD_PROVIDER"]);
+var tenantId = builder.Configuration["ZIPCLOUD_TENANT_ID"]?.Trim();
+if (string.IsNullOrWhiteSpace(tenantId))
+{
+    tenantId = "default";
+}
+
+var apiKey = builder.Configuration["ZIPCLOUD_API_KEY"];
+var databasePath = builder.Configuration["ZIPCLOUD_DB"];
+if (string.IsNullOrWhiteSpace(databasePath))
+{
+    databasePath = Path.Combine(Directory.GetCurrentDirectory(), "zipcloud.db");
+}
+
+var store = new Store(databasePath);
+store.Initialize();
+
 var profiles = new[]
 {
     new Profile("gpu-rtx4090", "RTX 4090", "RTX 4090", 24, "16 vCPU", 64, 1024, 0.69m, "eu-west-1"),
@@ -32,226 +42,358 @@ var profiles = new[]
     new Profile("cpu-build", "Build node", "No GPU", 0, "32 vCPU", 128, 2048, 0.19m, "eu-west-1"),
 };
 
-// ------------------------------------------------------- in-memory state
-// TODO: replace with a real provider call (RunPod / Vast.ai) and a database.
-// For now the state lives in memory and resets when the API restarts.
-var machines = new ConcurrentDictionary<string, MachineState>(
-    profiles.ToDictionary(
-        p => p.Id,
-        p => new MachineState(p.Id, p.Gpu, p.RamGb, "idle", null)));
-var jobs = new ConcurrentDictionary<string, JobState>();
-var jobsLock = new object();
-long jobSequence = 0;
+Profile? FindProfile(string id) => profiles.FirstOrDefault(p => p.Id == id);
 
-MachineDto ToDto(MachineState m) => new(m.Id, m.Gpu, m.RamGb, m.Status);
+AllocationDto ToDto(Allocation allocation) =>
+    new(
+        allocation.Id,
+        allocation.ProfileId,
+        allocation.Name,
+        allocation.Status,
+        allocation.Provider,
+        allocation.ProviderInstanceId,
+        allocation.Region,
+        allocation.Gpu,
+        allocation.VramGb,
+        allocation.Cpu,
+        allocation.RamGb,
+        allocation.StorageGb,
+        allocation.HourlyRate,
+        allocation.CreatedAt,
+        allocation.StartedAt,
+        allocation.StoppedAt,
+        allocation.LastError);
 
-// ------------------------------------------------------------------ health
+app.UseCors();
+app.UseOptionalApiKey(apiKey);
+
 app.MapGet("/health", () => Results.Ok(new
 {
     service = "zipcloud-control",
     status = "ok",
-    version = "0.2.0",
+    version = "0.3.0",
+    provider = provider.Name,
+    authRequired = !string.IsNullOrWhiteSpace(apiKey),
 }));
 
-// ---------------------------------------------------------------- profiles
-app.MapGet("/profiles", () => Results.Ok(profiles.Select(p => new
+app.MapGet("/profiles", () => Results.Ok(profiles.Select(profile => new
 {
-    id = p.Id,
-    name = p.Name,
-    gpu = p.Gpu,
-    vramGb = p.VramGb,
-    cpu = p.Cpu,
-    ramGb = p.RamGb,
-    storageGb = p.StorageGb,
-    hourlyRate = p.HourlyRate,
-    region = p.Region,
+    id = profile.Id,
+    name = profile.Name,
+    gpu = profile.Gpu,
+    vramGb = profile.VramGb,
+    cpu = profile.Cpu,
+    ramGb = profile.RamGb,
+    storageGb = profile.StorageGb,
+    hourlyRate = profile.HourlyRate,
+    region = profile.Region,
     available = true,
 })));
 
-// ---------------------------------------------------------------- machines
-app.MapGet("/machines", () => Results.Ok(
-    machines.Values.OrderBy(m => m.Id).Select(ToDto)));
+app.MapGet("/machines", (HttpRequest request) =>
+{
+    var includeInactive = bool.TryParse(request.Query["all"], out var all) && all;
+    return Results.Ok(store.ListAllocations(tenantId, includeInactive).Select(ToDto));
+});
 
 app.MapGet("/machines/{id}", (string id) =>
-    machines.TryGetValue(id, out var m)
-        ? Results.Ok(ToDto(m))
-        : Results.NotFound(new { error = $"unknown machine: {id}" }));
-
-app.MapPost("/machines/start", (HttpRequest req) =>
 {
-    var profileId = req.Query["profile"].ToString();
-    if (string.IsNullOrWhiteSpace(profileId))
-        return Results.BadRequest(new { error = "query param ?profile=<id> is required" });
-    if (!machines.TryGetValue(profileId, out var machine))
-        return Results.NotFound(new { error = $"unknown profile: {profileId}" });
-    lock (jobsLock)
-    {
-        if (machine.Status is "running" or "starting")
-            return Results.Conflict(new { error = $"machine {profileId} is already {machine.Status}" });
-        // TODO: rent the GPU machine from the provider here.
-        machines[profileId] = machine with { Status = "running", StartedAt = DateTimeOffset.UtcNow };
-    }
-    return Results.Ok(ToDto(machines[profileId]));
+    var allocation = store.GetAllocation(id, tenantId);
+    return allocation is null
+        ? Results.NotFound(new { error = $"unknown allocation: {id}" })
+        : Results.Ok(ToDto(allocation));
 });
 
-IResult StopMachine(string? id)
+app.MapPost("/machines/start", async (HttpRequest request, CancellationToken cancellationToken) =>
 {
-    // No id: stop the single running machine if there is exactly one,
-    // otherwise stop all running machines. The dashboard now passes ?id=.
-    var targets = new List<string>();
-    if (!string.IsNullOrWhiteSpace(id))
+    var profileId = request.Query["profile"].ToString();
+    if (string.IsNullOrWhiteSpace(profileId))
     {
-        if (!machines.ContainsKey(id))
-            return Results.NotFound(new { error = $"unknown machine: {id}" });
-        targets.Add(id);
+        return Results.BadRequest(new { error = "query param ?profile=<id> is required" });
     }
-    else
+
+    var profile = FindProfile(profileId);
+    if (profile is null)
     {
-        targets.AddRange(machines.Values
-            .Where(m => m.Status is "running" or "starting")
-            .Select(m => m.Id));
+        return Results.NotFound(new { error = $"unknown profile: {profileId}" });
     }
-    lock (jobsLock)
+
+    var requestedName = request.Query["name"].ToString().Trim();
+    var allocationId = $"alloc-{Guid.NewGuid():N}";
+    var name = string.IsNullOrWhiteSpace(requestedName)
+        ? $"{profile.Name}-{allocationId[^6..]}"
+        : requestedName[..Math.Min(requestedName.Length, 80)];
+    var allocation = new Allocation(
+        allocationId,
+        tenantId,
+        profile.Id,
+        name,
+        AllocationStatus.Starting,
+        provider.Name,
+        null,
+        profile.Region,
+        profile.Gpu,
+        profile.VramGb,
+        profile.Cpu,
+        profile.RamGb,
+        profile.StorageGb,
+        profile.HourlyRate,
+        DateTimeOffset.UtcNow,
+        null,
+        null,
+        null);
+
+    store.InsertAllocation(allocation);
+    try
     {
-        foreach (var target in targets)
+        var provisioned = await provider.ProvisionAsync(profile, allocation, cancellationToken);
+        allocation = allocation with
         {
-            // TODO: release the GPU machine from the provider here.
-            machines[target] = machines[target] with { Status = "idle", StartedAt = null };
-        }
+            Status = provisioned.Status,
+            ProviderInstanceId = provisioned.InstanceId,
+            StartedAt = provisioned.Status == AllocationStatus.Running
+                ? DateTimeOffset.UtcNow
+                : null,
+        };
+        store.UpdateAllocation(allocation);
+        return Results.Created($"/machines/{allocation.Id}", ToDto(allocation));
     }
-    return Results.Ok(new
+    catch (Exception error)
     {
-        status = "stopping",
-        stopped = targets.ToArray(),
-    });
+        app.Logger.LogError(error, "Provider failed to provision allocation {AllocationId}", allocation.Id);
+        allocation = allocation with
+        {
+            Status = AllocationStatus.Failed,
+            LastError = "provider provisioning failed",
+        };
+        store.UpdateAllocation(allocation);
+        return Results.Json(
+            new { error = "provider provisioning failed", allocationId = allocation.Id },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
+});
+
+async Task<IResult> StopAllocationAsync(string id, CancellationToken cancellationToken)
+{
+    var allocation = store.GetAllocation(id, tenantId);
+    if (allocation is null)
+    {
+        return Results.NotFound(new { error = $"unknown allocation: {id}" });
+    }
+
+    if (allocation.Status is AllocationStatus.Stopped or AllocationStatus.Failed)
+    {
+        return Results.Ok(ToDto(allocation));
+    }
+
+    allocation = allocation with { Status = AllocationStatus.Stopping };
+    store.UpdateAllocation(allocation);
+    try
+    {
+        await provider.StopAsync(allocation, cancellationToken);
+        allocation = allocation with
+        {
+            Status = AllocationStatus.Stopped,
+            StoppedAt = DateTimeOffset.UtcNow,
+        };
+        store.UpdateAllocation(allocation);
+        return Results.Ok(ToDto(allocation));
+    }
+    catch (Exception error)
+    {
+        app.Logger.LogError(error, "Provider failed to stop allocation {AllocationId}", allocation.Id);
+        allocation = allocation with
+        {
+            Status = AllocationStatus.Failed,
+            LastError = "provider stop failed",
+        };
+        store.UpdateAllocation(allocation);
+        return Results.Json(
+            new { error = "provider stop failed", allocationId = allocation.Id },
+            statusCode: StatusCodes.Status502BadGateway);
+    }
 }
 
-app.MapPost("/machines/stop", (HttpRequest req) =>
+app.MapPost("/machines/stop", async (HttpRequest request, CancellationToken cancellationToken) =>
 {
-    var id = req.Query["id"].ToString();
-    if (string.IsNullOrWhiteSpace(id)) id = req.Query["profile"].ToString();
-    if (string.IsNullOrWhiteSpace(id)) id = req.Query["machineId"].ToString();
-    return StopMachine(string.IsNullOrWhiteSpace(id) ? null : id);
+    var id = request.Query["id"].ToString();
+    if (string.IsNullOrWhiteSpace(id))
+    {
+        id = request.Query["profile"].ToString();
+    }
+    if (string.IsNullOrWhiteSpace(id))
+    {
+        id = request.Query["machineId"].ToString();
+    }
+
+    var stopAll = bool.TryParse(request.Query["all"], out var all) && all;
+    if (string.IsNullOrWhiteSpace(id) && !stopAll)
+    {
+        return Results.BadRequest(new
+        {
+            error = "query param ?id=<allocation> is required; use ?all=true only for an explicit fleet stop",
+        });
+    }
+
+    if (!string.IsNullOrWhiteSpace(id))
+    {
+        return await StopAllocationAsync(id, cancellationToken);
+    }
+
+    var targets = store.ListAllocations(tenantId)
+        .Where(allocation => AllocationStatus.IsActive(allocation.Status))
+        .Select(allocation => allocation.Id)
+        .ToArray();
+
+    foreach (var target in targets)
+    {
+        var result = await StopAllocationAsync(target, cancellationToken);
+        if (result is IStatusCodeHttpResult { StatusCode: >= 400 })
+        {
+            return result;
+        }
+    }
+
+    return Results.Ok(new { status = "stopped", stopped = targets });
 });
 
-app.MapPost("/machines/{id}/stop", (string id) => StopMachine(id));
+app.MapPost("/machines/{id}/stop", (string id, CancellationToken cancellationToken) =>
+    StopAllocationAsync(id, cancellationToken));
 
-// --------------------------------------------------------------------- jobs
-// The dashboard currently keeps jobs in local demo mode. These endpoints
-// exist so the dashboard can switch to live jobs without an API change.
-app.MapGet("/jobs", () => Results.Ok(
-    jobs.Values.OrderByDescending(j => j.QueuedAt)));
+app.MapGet("/jobs", () => Results.Ok(store.ListJobs(tenantId)));
 
-app.MapPost("/jobs", (NewJobRequest req) =>
+app.MapPost("/jobs", (NewJobRequest request) =>
 {
-    if (string.IsNullOrWhiteSpace(req.Name))
+    if (string.IsNullOrWhiteSpace(request.Name))
+    {
         return Results.BadRequest(new { error = "name is required" });
-    if (req.Kind is not ("unreal" or "training" or "build" or "render"))
-        return Results.BadRequest(new { error = $"unknown kind: {req.Kind}" });
-    if (string.IsNullOrWhiteSpace(req.ProfileId))
-        return Results.BadRequest(new { error = "profileId is required" });
-    if (!machines.ContainsKey(req.ProfileId))
-        return Results.NotFound(new { error = $"unknown profile: {req.ProfileId}" });
-    var sequence = Interlocked.Increment(ref jobSequence);
-    var job = new JobState(
-        Id: $"job-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{sequence}",
-        Name: req.Name.Trim(),
-        Kind: req.Kind,
-        ProfileId: req.ProfileId,
-        Status: "queued",
-        Progress: 0,
-        QueuedAt: DateTimeOffset.UtcNow,
-        StartedAt: null,
-        FinishedAt: null,
-        Cost: 0);
-    jobs[job.Id] = job;
+    }
+    if (request.Kind is not ("unreal" or "training" or "build" or "render"))
+    {
+        return Results.BadRequest(new { error = $"unknown kind: {request.Kind}" });
+    }
+
+    var profileId = request.ProfileId;
+    Allocation? allocation = null;
+    if (!string.IsNullOrWhiteSpace(request.AllocationId))
+    {
+        allocation = store.GetAllocation(request.AllocationId, tenantId);
+        if (allocation is null)
+        {
+            return Results.NotFound(new { error = $"unknown allocation: {request.AllocationId}" });
+        }
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            profileId = allocation.ProfileId;
+        }
+        if (!string.Equals(profileId, allocation.ProfileId, StringComparison.Ordinal))
+        {
+            return Results.BadRequest(new { error = "profileId does not match allocation" });
+        }
+        if (!AllocationStatus.IsActive(allocation.Status))
+        {
+            return Results.Conflict(new { error = $"allocation {allocation.Id} is {allocation.Status}" });
+        }
+    }
+
+    if (string.IsNullOrWhiteSpace(profileId) || FindProfile(profileId) is null)
+    {
+        return Results.BadRequest(new { error = "a known profileId is required" });
+    }
+
+    var job = new Job(
+        $"job-{Guid.NewGuid():N}",
+        tenantId,
+        request.Name.Trim(),
+        request.Kind,
+        profileId,
+        allocation?.Id,
+        JobStatus.Queued,
+        0,
+        DateTimeOffset.UtcNow,
+        null,
+        null,
+        0,
+        null);
+    store.InsertJob(job);
     return Results.Created($"/jobs/{job.Id}", job);
 });
 
 app.MapPost("/jobs/{id}/cancel", (string id) =>
 {
-    if (!jobs.TryGetValue(id, out var job))
+    var job = store.GetJob(id, tenantId);
+    if (job is null)
+    {
         return Results.NotFound(new { error = $"unknown job: {id}" });
-    if (job.Status is not ("queued" or "running"))
+    }
+    if (job.Status is not (JobStatus.Queued or JobStatus.Running))
+    {
         return Results.Conflict(new { error = $"job {id} is {job.Status}, cannot cancel" });
-    jobs[id] = job with { Status = "cancelled", FinishedAt = DateTimeOffset.UtcNow };
-    return Results.Ok(jobs[id]);
+    }
+
+    job = job with { Status = JobStatus.Cancelled, FinishedAt = DateTimeOffset.UtcNow };
+    store.UpdateJob(job);
+    return Results.Ok(job);
 });
 
 app.MapPost("/jobs/{id}/retry", (string id) =>
 {
-    if (!jobs.TryGetValue(id, out var job))
-        return Results.NotFound(new { error = $"unknown job: {id}" });
-    jobs[id] = job with
+    var job = store.GetJob(id, tenantId);
+    if (job is null)
     {
-        Status = "queued",
+        return Results.NotFound(new { error = $"unknown job: {id}" });
+    }
+    if (job.Status is JobStatus.Queued or JobStatus.Running)
+    {
+        return Results.Conflict(new { error = $"job {id} is {job.Status}, cannot retry" });
+    }
+
+    job = job with
+    {
+        Status = JobStatus.Queued,
         Progress = 0,
         Cost = 0,
         StartedAt = null,
         FinishedAt = null,
         QueuedAt = DateTimeOffset.UtcNow,
+        LastError = null,
     };
-    return Results.Ok(jobs[id]);
+    store.UpdateJob(job);
+    return Results.Ok(job);
 });
 
-// -------------------------------------------------------------------- usage
 app.MapGet("/usage", () =>
 {
-    // Placeholder until jobs carry real cost history: 14 days, today from
-    // the running machines. The dashboard computes spend from this + live.
     var today = DateOnly.FromDateTime(DateTime.UtcNow);
-    var days = Enumerable.Range(0, 14).Select(offset =>
+    var allocations = store.ListAllocations(tenantId, includeInactive: true);
+    var jobs = store.ListJobs(tenantId);
+
+    return Results.Ok(Enumerable.Range(0, 14).Select(offset =>
     {
         var date = today.AddDays(offset - 13);
         var isToday = offset == 13;
-        var hours = isToday
-            ? machines.Values
-                .Where(m => m is { Status: "running", StartedAt: not null })
-                .Sum(m => (DateTimeOffset.UtcNow - m.StartedAt!.Value).TotalHours)
-            : 0;
-        var cost = isToday
-            ? machines.Values
-                .Where(m => m is { Status: "running", StartedAt: not null })
-                .Sum(m => (decimal)(DateTimeOffset.UtcNow - m.StartedAt!.Value).TotalHours
-                    * profiles.First(p => p.Id == m.Id).HourlyRate)
-            : 0;
+        var running = allocations
+            .Where(allocation => isToday &&
+                allocation.Status == AllocationStatus.Running &&
+                allocation.StartedAt is not null)
+            .ToArray();
+        var hours = running.Sum(allocation =>
+            Math.Max(0, (DateTimeOffset.UtcNow - allocation.StartedAt!.Value).TotalHours));
+        var cost = running.Sum(allocation =>
+            (decimal)Math.Max(0, (DateTimeOffset.UtcNow - allocation.StartedAt!.Value).TotalHours) *
+            allocation.HourlyRate);
+
         return new
         {
             date = date.ToString("yyyy-MM-dd"),
             label = date.ToString("MMM d"),
             hours = Math.Round(hours, 1),
             cost = Math.Round(cost, 2),
-            jobs = jobs.Values.Count(j => j.QueuedAt.UtcDateTime.Date == date.ToDateTime(TimeOnly.MinValue).Date),
+            jobs = jobs.Count(job => DateOnly.FromDateTime(job.QueuedAt.UtcDateTime) == date),
         };
-    });
-    return Results.Ok(days);
+    }));
 });
 
 app.Run();
 
-// -------------------------------------------------------------------- types
-record Profile(
-    string Id,
-    string Name,
-    string Gpu,
-    int VramGb,
-    string Cpu,
-    int RamGb,
-    int StorageGb,
-    decimal HourlyRate,
-    string Region);
-
-record MachineState(string Id, string Gpu, int RamGb, string Status, DateTimeOffset? StartedAt);
-record MachineDto(string Id, string Gpu, int RamGb, string Status);
-record NewJobRequest(string Name, string Kind, string ProfileId);
-record JobState(
-    string Id,
-    string Name,
-    string Kind,
-    string ProfileId,
-    string Status,
-    double Progress,
-    DateTimeOffset QueuedAt,
-    DateTimeOffset? StartedAt,
-    DateTimeOffset? FinishedAt,
-    decimal Cost);
+public partial class Program;
