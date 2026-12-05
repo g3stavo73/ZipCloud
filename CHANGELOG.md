@@ -5,6 +5,17 @@ All notable changes to ZipCloud are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Live-mode machine starts now refresh the control plane fleet instead of adding a duplicate
+  local machine, and reconnects preserve each machine's original start time.
+- Job IDs stay unique when several jobs are created in the same millisecond.
+- The control plane returns a clear 400 for job requests without a profile instead of failing on
+  a null lookup.
+- The Rust CLI formats hourly rates correctly, URL-encodes query values and reports HTTP errors
+  instead of claiming a rejected request succeeded.
+- Turning demo mode back on restores the demo fleet rather than keeping stale live data.
+
 ## [0.1.0] - 2026-12-05
 
 ### Added

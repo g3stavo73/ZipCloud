@@ -75,6 +75,16 @@ describe('ZipCloudApi demo mode', () => {
     expect(api.dispatchJob({ name: '   ', kind: 'build', profileId: 'cpu-build' })).toBe(false);
   });
 
+  it('gives jobs unique ids when dispatched in the same millisecond', () => {
+    const api = TestBed.inject(ZipCloudApi);
+    vi.setSystemTime(new Date('2026-12-05T04:00:00Z'));
+
+    api.dispatchJob({ name: 'First', kind: 'build', profileId: 'cpu-build' });
+    api.dispatchJob({ name: 'Second', kind: 'build', profileId: 'cpu-build' });
+
+    expect(api.jobs()[0].id).not.toBe(api.jobs()[1].id);
+  });
+
   it('persists the monthly budget and API base', () => {
     const api = TestBed.inject(ZipCloudApi);
 

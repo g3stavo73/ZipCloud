@@ -30,6 +30,7 @@ export class ZipCloudApi implements OnDestroy {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly interval: ReturnType<typeof setInterval>;
   private readonly bootedAt = Date.now();
+  private jobCounter = 0;
 
   readonly profiles: MachineProfile[] = MACHINE_PROFILES;
 
@@ -128,16 +129,14 @@ export class ZipCloudApi implements OnDestroy {
       const health = await firstValueFrom(
         this.http.get<Health>(`${base}/health`).pipe(timeout(2500)),
       );
-      const machines = await firstValueFrom(
-        this.http.get<ControlMachine[]>(`${base}/machines`).pipe(timeout(2500)),
-      );
       this.health.set(health);
-      this.machines.set(machines.map((machine) => this.fromControl(machine)));
+      await this.loadMachines();
       this.mode.set('live');
       this.status.set('live');
       this.lastError.set(null);
       return true;
     } catch {
+      if (this.mode() === 'live') this.loadDemoData();
       this.enterDemo('Control plane unreachable — showing demo data.');
       return false;
     }
@@ -153,6 +152,7 @@ export class ZipCloudApi implements OnDestroy {
     this.forceDemo.set(value);
     this.writeText(STORAGE.forceDemo, String(value));
     if (value) {
+      this.loadDemoData();
       this.enterDemo('Demo mode is pinned on. Turn it off in Settings to reach the control plane.');
     } else {
       void this.connect();
@@ -190,6 +190,7 @@ export class ZipCloudApi implements OnDestroy {
             .post(`${this.baseUrl()}/machines/start?profile=${encodeURIComponent(profileId)}`, {})
             .pipe(timeout(5000)),
         );
+        await this.loadMachines();
       } catch {
         this.toast.push(
           'error',
@@ -198,6 +199,12 @@ export class ZipCloudApi implements OnDestroy {
         );
         return false;
       }
+      this.toast.push(
+        'success',
+        'Machine requested',
+        `${profile.name} is starting in ${profile.region}.`,
+      );
+      return true;
     }
 
     const timestamp = Date.now();
@@ -293,7 +300,7 @@ export class ZipCloudApi implements OnDestroy {
     if (!name) return false;
 
     const job: Job = {
-      id: `job-${Date.now().toString().slice(-6)}`,
+      id: `job-${Date.now().toString().slice(-6)}-${++this.jobCounter}`,
       name,
       kind: request.kind,
       profileId: request.profileId,
@@ -342,10 +349,7 @@ export class ZipCloudApi implements OnDestroy {
   }
 
   resetDemo(): void {
-    const now = Date.now();
-    this.machines.set(createDemoMachines(now));
-    this.jobs.set(createDemoJobs(now));
-    this.usage.set(createDemoUsage(now));
+    this.loadDemoData();
     this.enterDemo('Demo data was reset.');
     this.toast.push('success', 'Demo data reset');
   }
@@ -477,12 +481,27 @@ export class ZipCloudApi implements OnDestroy {
     }
   }
 
+  private loadDemoData(): void {
+    const now = Date.now();
+    this.machines.set(createDemoMachines(now));
+    this.jobs.set(createDemoJobs(now));
+    this.usage.set(createDemoUsage(now));
+  }
+
+  private async loadMachines(): Promise<void> {
+    const machines = await firstValueFrom(
+      this.http.get<ControlMachine[]>(`${this.baseUrl()}/machines`).pipe(timeout(2500)),
+    );
+    this.machines.set(machines.map((machine) => this.fromControl(machine)));
+  }
+
   private fromControl(machine: ControlMachine): Machine {
     const profile = this.profileFor(machine.id) ?? this.profiles[0];
     const status: MachineStatus =
       machine.status === 'running' || machine.status === 'starting' || machine.status === 'stopping'
         ? machine.status
         : 'idle';
+    const existing = this.machines().find((item) => item.id === machine.id);
     const now = new Date().toISOString();
     return {
       id: machine.id,
@@ -496,10 +515,19 @@ export class ZipCloudApi implements OnDestroy {
       ramGb: machine.ramGb || profile.ramGb,
       storageGb: profile.storageGb,
       hourlyRate: profile.hourlyRate,
-      startedAt: status === 'running' ? now : undefined,
-      statusChangedAt: now,
+      startedAt:
+        status === 'running'
+          ? existing?.status === 'running'
+            ? existing.startedAt
+            : now
+          : undefined,
+      statusChangedAt: existing?.status === status ? existing.statusChangedAt : now,
       utilization:
-        status === 'running' ? { gpu: 64, cpu: 42, ram: 55 } : { gpu: 0, cpu: 0, ram: 0 },
+        status === 'running'
+          ? existing?.status === 'running'
+            ? existing.utilization
+            : { gpu: 64, cpu: 42, ram: 55 }
+          : { gpu: 0, cpu: 0, ram: 0 },
     };
   }
 

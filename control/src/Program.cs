@@ -41,6 +41,7 @@ var machines = new ConcurrentDictionary<string, MachineState>(
         p => new MachineState(p.Id, p.Gpu, p.RamGb, "idle", null)));
 var jobs = new ConcurrentDictionary<string, JobState>();
 var jobsLock = new object();
+long jobSequence = 0;
 
 MachineDto ToDto(MachineState m) => new(m.Id, m.Gpu, m.RamGb, m.Status);
 
@@ -110,10 +111,13 @@ IResult StopMachine(string? id)
             .Where(m => m.Status is "running" or "starting")
             .Select(m => m.Id));
     }
-    foreach (var target in targets)
+    lock (jobsLock)
     {
-        // TODO: release the GPU machine from the provider here.
-        machines[target] = machines[target] with { Status = "idle", StartedAt = null };
+        foreach (var target in targets)
+        {
+            // TODO: release the GPU machine from the provider here.
+            machines[target] = machines[target] with { Status = "idle", StartedAt = null };
+        }
     }
     return Results.Ok(new
     {
@@ -144,10 +148,13 @@ app.MapPost("/jobs", (NewJobRequest req) =>
         return Results.BadRequest(new { error = "name is required" });
     if (req.Kind is not ("unreal" or "training" or "build" or "render"))
         return Results.BadRequest(new { error = $"unknown kind: {req.Kind}" });
+    if (string.IsNullOrWhiteSpace(req.ProfileId))
+        return Results.BadRequest(new { error = "profileId is required" });
     if (!machines.ContainsKey(req.ProfileId))
         return Results.NotFound(new { error = $"unknown profile: {req.ProfileId}" });
+    var sequence = Interlocked.Increment(ref jobSequence);
     var job = new JobState(
-        Id: $"job-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString()[^6..]}",
+        Id: $"job-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}-{sequence}",
         Name: req.Name.Trim(),
         Kind: req.Kind,
         ProfileId: req.ProfileId,

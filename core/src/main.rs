@@ -8,9 +8,33 @@ use std::process::Command;
 const API_DEFAULT: &str = "http://localhost:5080";
 
 const PROFILES: [(&str, &str, u32, &str, u32, f64, &str); 4] = [
-    ("gpu-rtx4090", "RTX 4090", 24, "16 vCPU", 64, 0.69, "eu-west-1"),
-    ("gpu-rtx3090", "RTX 3090", 24, "12 vCPU", 48, 0.44, "eu-west-1"),
-    ("gpu-a100-80", "A100 SXM", 80, "32 vCPU", 128, 1.89, "eu-central-1"),
+    (
+        "gpu-rtx4090",
+        "RTX 4090",
+        24,
+        "16 vCPU",
+        64,
+        0.69,
+        "eu-west-1",
+    ),
+    (
+        "gpu-rtx3090",
+        "RTX 3090",
+        24,
+        "12 vCPU",
+        48,
+        0.44,
+        "eu-west-1",
+    ),
+    (
+        "gpu-a100-80",
+        "A100 SXM",
+        80,
+        "32 vCPU",
+        128,
+        1.89,
+        "eu-central-1",
+    ),
     ("cpu-build", "No GPU", 0, "32 vCPU", 128, 0.19, "eu-west-1"),
 ];
 
@@ -56,30 +80,57 @@ fn api_base() -> String {
     std::env::var("ZIP_CLOUD_API").unwrap_or_else(|_| API_DEFAULT.to_string())
 }
 
-fn api_get(path: &str) -> Option<String> {
-    let url = format!("{}{}", api_base(), path);
-    let out = Command::new("curl")
-        .args(["-s", "--max-time", "2", &url])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).to_string())
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            _ => format!("%{byte:02X}"),
+        })
+        .collect()
 }
 
-fn api_post(path: &str, body: Option<&str>) -> Option<String> {
+fn run_curl(cmd: &mut Command) -> Result<String, String> {
+    let out = cmd.output().map_err(|error| error.to_string())?;
+    let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() {
+        return Ok(body);
+    }
+    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    Err(if !body.is_empty() {
+        body
+    } else if !stderr.is_empty() {
+        stderr
+    } else {
+        format!("curl exited with {}", out.status)
+    })
+}
+
+fn api_get(path: &str) -> Result<String, String> {
     let url = format!("{}{}", api_base(), path);
     let mut cmd = Command::new("curl");
-    cmd.args(["-s", "--max-time", "5", "-X", "POST", &url]);
+    cmd.args(["-sS", "--fail-with-body", "--max-time", "2", &url]);
+    run_curl(&mut cmd)
+}
+
+fn api_post(path: &str, body: Option<&str>) -> Result<String, String> {
+    let url = format!("{}{}", api_base(), path);
+    let mut cmd = Command::new("curl");
+    cmd.args([
+        "-sS",
+        "--fail-with-body",
+        "--max-time",
+        "5",
+        "-X",
+        "POST",
+        &url,
+    ]);
     if let Some(b) = body {
         cmd.args(["-H", "Content-Type: application/json", "-d", b]);
     }
-    let out = cmd.output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    Some(String::from_utf8_lossy(&out.stdout).to_string())
+    run_curl(&mut cmd)
 }
 
 fn main() {
@@ -88,37 +139,40 @@ fn main() {
         Commands::Status => {
             println!("ZipCloud 0.2.0 — control plane: {}", api_base());
             match api_get("/health") {
-                Some(h) => println!("health: {h}"),
-                None => println!("health: unreachable (is the control plane running on :5080?)"),
+                Ok(h) => println!("health: {h}"),
+                Err(error) => println!("health: {error}"),
             }
             match api_get("/machines") {
-                Some(m) => println!("machines: {m}"),
-                None => println!("machines: unreachable"),
+                Ok(m) => println!("machines: {m}"),
+                Err(error) => println!("machines: {error}"),
             }
         }
         Commands::Profiles => {
             for (id, gpu, vram, cpu, ram, rate, region) in PROFILES {
-                println!("{id}: {gpu} {vram}GB, {cpu}, {ram}GB RAM, ${rate:.2f}/h, {region}");
+                println!("{id}: {gpu} {vram}GB, {cpu}, {ram}GB RAM, ${rate:.2}/h, {region}");
             }
         }
         Commands::Start { profile } => {
-            if !PROFILES.iter().any(|(id, ..)| *id == profile) {
+            if !PROFILES.iter().any(|(id, ..)| *id == profile.as_str()) {
                 eprintln!("unknown profile: {profile} (see `zipcloud profiles`)");
                 std::process::exit(2);
             }
-            match api_post(&format!("/machines/start?profile={profile}"), None) {
-                Some(r) => println!("started {profile}: {r}"),
-                None => println!("control plane unreachable; would start {profile} via POST /machines/start?profile={profile}"),
+            match api_post(
+                &format!("/machines/start?profile={}", encode(&profile)),
+                None,
+            ) {
+                Ok(r) => println!("started {profile}: {r}"),
+                Err(error) => println!("could not start {profile}: {error}"),
             }
         }
         Commands::Stop { id } => {
             let path = match id {
-                Some(i) => format!("/machines/stop?id={i}"),
+                Some(i) => format!("/machines/stop?id={}", encode(&i)),
                 None => "/machines/stop".to_string(),
             };
             match api_post(&path, None) {
-                Some(r) => println!("stopped: {r}"),
-                None => println!("control plane unreachable; would stop via POST {path}"),
+                Ok(r) => println!("stopped: {r}"),
+                Err(error) => println!("could not stop: {error}"),
             }
         }
         Commands::Run { job, kind, profile } => {
@@ -129,9 +183,20 @@ fn main() {
                 serde_json::to_string(&profile).unwrap_or_else(|_| format!("\"{profile}\"")),
             );
             match api_post("/jobs", Some(&body)) {
-                Some(r) => println!("job queued: {r}"),
-                None => println!("control plane unreachable; would queue job '{job}' via POST /jobs"),
+                Ok(r) => println!("job queued: {r}"),
+                Err(error) => println!("could not queue job '{job}': {error}"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::encode;
+
+    #[test]
+    fn encodes_query_values() {
+        assert_eq!(encode("gpu-rtx4090"), "gpu-rtx4090");
+        assert_eq!(encode("a b&c"), "a%20b%26c");
     }
 }
