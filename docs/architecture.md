@@ -21,7 +21,10 @@
    failed attempt marks it unavailable for 30 seconds before the next adapter
    is tried.
 6. The allocation is persisted in SQLite before and after the provider call,
-   so a control-plane restart does not lose the fleet.
+   so a control-plane restart does not lose the fleet. A background reconciler
+   checks running instances. If an instance is gone, or its provider fails two
+   health checks, it stops the old instance when possible, provisions a
+   replacement on the next healthy adapter and records the failover.
 7. Jobs are persisted queue records. A scheduler and node agent that execute
    them are not implemented yet.
 8. Native modules (C++) are intended for Unreal / GPU work; the current
@@ -89,6 +92,7 @@ durable queue, object storage for datasets/checkpoints and an OCI registry.
 
 Control plane 0.4.0: SQLite-backed allocations, jobs, users and refresh tokens;
 Microsoft and Google OIDC login; JWT access tokens; rotating refresh tokens;
-provider health checks and automatic failover. RunPod is a real REST adapter,
-while the default remains a local development stub. RBAC, scheduling,
+provider health checks and automatic failover of running allocations. RunPod and
+Lambda Cloud are real REST adapters, while the default remains a local
+development stub. RBAC, scheduling,
 execution, object storage and audit logging remain open.

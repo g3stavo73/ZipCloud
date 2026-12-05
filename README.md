@@ -104,14 +104,27 @@ default lifetime; refresh tokens are random 384-bit values stored only as SHA-25
 and delivered as an HttpOnly, SameSite=Lax cookie. The dashboard refreshes automatically at 80% of
 the token lifetime and on a full page reload.
 
+For a runnable end-to-end example of login, JWT claims, an authorized request, refresh-token
+rotation and logout, run `./examples/auth-flow.sh`. See [examples/README.md](examples/README.md)
+for the OIDC and provider configuration walkthrough.
+
 ### Provider failover
 
 `GET /providers` reports each adapter's availability, last check time, consecutive failures and
 last error. A background health monitor checks every 30 seconds. A failed provisioning attempt
 marks that adapter unavailable for 30 seconds, and the next request tries the next configured
-adapter (`ZIPCLOUD_PROVIDERS=runpod,local`). Provider health is visible in **Settings → Compute
-providers**. The only shipped adapter is still a local development stub; `runpod` is a real REST
-adapter that requires `RUNPOD_API_KEY`.
+adapter. After two failed health checks, the reconciler stops the old instance when possible,
+provisions a replacement on the next healthy adapter and updates the allocation in SQLite. Set
+`ZIPCLOUD_AUTO_FAILOVER=false` to leave existing allocations in place.
+
+`ZIPCLOUD_PROVIDERS` is an ordered list. `local` is a development stub. Two real REST adapters are
+included:
+
+- `runpod` requires `RUNPOD_API_KEY`; per-profile GPU ids use `RUNPOD_GPU_<PROFILE_ID>`.
+- `lambda` requires `LAMBDA_API_KEY` and `LAMBDA_SSH_KEY`; map each profile with
+  `LAMBDA_INSTANCE_<PROFILE_ID>` and optionally set `LAMBDA_REGION`.
+
+Provider health is visible in **Settings → Compute providers**.
 
 ### Production build
 

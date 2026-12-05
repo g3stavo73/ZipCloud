@@ -168,6 +168,34 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
     }
 
     [Fact]
+    public async Task AccessTokenCarriesIssuerAudienceAndTenantClaims()
+    {
+        using var client = _factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/auth/dev-login", new
+        {
+            email = "claims@example.com",
+            name = "Claims Tester",
+        });
+        login.EnsureSuccessStatusCode();
+        var session = await login.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        Assert.NotNull(session);
+
+        using var payload = JsonDocument.Parse(DecodeJwtPayload(session.AccessToken));
+        Assert.Equal("zipcloud-control", payload.RootElement.GetProperty("iss").GetString());
+        Assert.Equal("zipcloud-dashboard", payload.RootElement.GetProperty("aud").GetString());
+        Assert.Equal("default", payload.RootElement.GetProperty("tenant_id").GetString());
+        Assert.Equal("development", payload.RootElement.GetProperty("provider").GetString());
+        Assert.Equal("claims@example.com", payload.RootElement.GetProperty("email").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(payload.RootElement.GetProperty("sub").GetString()));
+
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
+        var me = await client.GetFromJsonAsync<UserDto>("/auth/me", JsonOptions);
+        Assert.NotNull(me);
+        Assert.Equal("claims@example.com", me.Email);
+    }
+
+    [Fact]
     public async Task ReportsProviderHealthWithoutExposingSecrets()
     {
         using var client = await AuthenticatedClientAsync();
@@ -201,6 +229,15 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
         return client;
+    }
+
+    private static byte[] DecodeJwtPayload(string token)
+    {
+        var part = token.Split('.')[1]
+            .Replace('-', '+')
+            .Replace('_', '/');
+        part = part.PadRight(part.Length + ((4 - part.Length % 4) % 4), '=');
+        return Convert.FromBase64String(part);
     }
 
     private static async Task<AllocationDto> StartAsync(HttpClient client, string profileId, string name)

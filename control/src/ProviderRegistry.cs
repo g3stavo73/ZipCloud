@@ -41,14 +41,33 @@ public sealed class ProviderRegistry : IDisposable
         }
     }
 
+    public IMachineProvider? GetProvider(string name) =>
+        Snapshot()
+            .FirstOrDefault(state =>
+                string.Equals(state.Provider.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?.Provider;
+
+    public ProviderStatus? GetStatus(string name) =>
+        Snapshot()
+            .FirstOrDefault(state =>
+                string.Equals(state.Provider.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?.ToStatus();
+
     public async Task<ProvisionedBy> ProvisionAsync(
         Profile profile,
         Allocation allocation,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyCollection<string>? excludeProviders = null)
     {
         var attempted = new List<string>();
         foreach (var state in Snapshot())
         {
+            if (excludeProviders?.Any(name =>
+                    string.Equals(name, state.Provider.Name, StringComparison.OrdinalIgnoreCase)) == true)
+            {
+                continue;
+            }
+
             if (!state.Provider.IsConfigured)
             {
                 state.RecordFailure("provider is not configured");
@@ -217,8 +236,16 @@ public sealed class ProviderRegistry : IDisposable
 
 public sealed class ProviderHealthMonitor(
     ProviderRegistry registry,
+    ProviderReconciler reconciler,
+    IConfiguration configuration,
     ILogger<ProviderHealthMonitor> logger) : BackgroundService
 {
+    private bool AutoFailover =>
+        !string.Equals(
+            configuration["ZIPCLOUD_AUTO_FAILOVER"],
+            "false",
+            StringComparison.OrdinalIgnoreCase);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await CheckAsync(stoppingToken);
@@ -241,6 +268,10 @@ public sealed class ProviderHealthMonitor(
         try
         {
             await registry.RefreshHealthAsync(cancellationToken);
+            if (AutoFailover)
+            {
+                await reconciler.ReconcileAsync(cancellationToken);
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {

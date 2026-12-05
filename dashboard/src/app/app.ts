@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { Title } from '@angular/platform-browser';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -27,6 +28,7 @@ export class App {
   readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
+  private readonly title = inject(Title);
 
   readonly navOpen = signal(false);
   readonly navItems: NavItem[] = [
@@ -47,12 +49,21 @@ export class App {
 
   readonly pageTitle = computed(() => {
     const url = this.url();
+    if (url.startsWith('/login')) return 'Sign in';
+    if (url.startsWith('/auth/callback')) return 'Signing in';
     if (url.startsWith('/machines')) return 'Machines';
     if (url.startsWith('/jobs')) return 'Jobs';
     if (url.startsWith('/billing')) return 'Billing';
     if (url.startsWith('/settings')) return 'Settings';
     return 'Overview';
   });
+
+  constructor() {
+    this.updateTitle();
+    this.router.events
+      .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
+      .subscribe(() => this.updateTitle());
+  }
 
   readonly isAuthRoute = computed(
     () => this.url().startsWith('/login') || this.url().startsWith('/auth/callback'),
@@ -82,6 +93,10 @@ export class App {
     if (this.api.status() === 'connecting') return 'Connecting';
     return 'Demo';
   });
+
+  private updateTitle(): void {
+    this.title.setTitle(`${this.pageTitle()} · ZipCloud`);
+  }
 
   toggleNav(): void {
     this.navOpen.update((open) => !open);

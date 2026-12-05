@@ -11,7 +11,9 @@ All notable changes to ZipCloud are recorded here. The format follows
 - JWT access tokens, rotating refresh tokens stored as SHA-256 hashes, and a smart bearer/API-key authentication scheme.
 - Sign-in screen, auth callback screen, route guard, bearer interceptor, session refresh and sign-out in the dashboard.
 - Provider health monitor with per-adapter status, 30-second cooldown and automatic failover to the next configured provider.
-- RunPod REST adapter alongside the local development adapter, selected with `ZIPCLOUD_PROVIDERS`.
+- Automatic reconciliation of running allocations: missing, terminated or preempted instances move to the next healthy provider, with the old instance stopped when possible.
+- RunPod and Lambda Cloud REST adapters alongside the local development adapter, selected with `ZIPCLOUD_PROVIDERS`.
+- Runnable auth example (`examples/auth-flow.sh`) covering login, JWT claims, an authorized call, refresh rotation and logout.
 - Provider health card in Settings and provider status in `GET /health`.
 - Live jobs and usage in the dashboard, including dispatch, cancel and retry against the control plane.
 - Durable SQLite-backed allocations and jobs in the control plane; state now survives restarts.

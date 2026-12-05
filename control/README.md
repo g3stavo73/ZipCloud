@@ -63,13 +63,21 @@ skipped.
 - `runpod` calls the RunPod REST API. Set `RUNPOD_API_KEY`; optionally override
   `RUNPOD_BASE_URL` and `RUNPOD_IMAGE`. Per-profile GPU ids can be set with
   `RUNPOD_GPU_<PROFILE_ID>` (for example `RUNPOD_GPU_GPU_RTX4090`).
+- `lambda` calls the Lambda Cloud REST API. Set `LAMBDA_API_KEY` and
+  `LAMBDA_SSH_KEY`; map each profile to a Lambda instance type with
+  `LAMBDA_INSTANCE_<PROFILE_ID>` (for example
+  `LAMBDA_INSTANCE_GPU_RTX4090=gpu_1x_a100_sxm4`). `LAMBDA_REGION` defaults to
+  `us-west-1`.
 
 `ProviderRegistry` tries adapters in order. A provisioning failure records the
 error, marks the adapter unavailable for 30 seconds, and immediately tries the
 next adapter. A background `ProviderHealthMonitor` checks every configured
-adapter every 30 seconds and updates `GET /providers`. A failed stop still
-surfaces a 502 because the provider may have leaked a machine; check the
-provider console before retrying.
+adapter every 30 seconds and updates `GET /providers`. After two failed health
+checks, `ProviderReconciler` inspects active allocations, stops the old instance
+when possible, provisions a replacement on the next healthy adapter and updates
+the allocation. Set `ZIPCLOUD_AUTO_FAILOVER=false` to disable moving existing
+allocations. A failed stop still surfaces a 502 because the provider may have
+leaked a machine; check the provider console before retrying.
 
 To add a provider, implement `IMachineProvider` and register it in
 `ProviderFactory.Create`. A production adapter must handle quotes,
@@ -98,8 +106,13 @@ require a bearer JWT or the optional service API key.
 | `ZIPCLOUD_WEB_URL`                 | `http://localhost:4200`                       | Dashboard URL used for post-login redirects.                      |
 | `ZIPCLOUD_TENANT_ID`               | `default`                                     | Tenant scope written to allocations, jobs and users.              |
 | `ZIPCLOUD_CORS_ORIGINS`            | `http://localhost:4200,http://127.0.0.1:4200` | Comma-separated allowed browser origins. Credentials are allowed. |
-| `ZIPCLOUD_PROVIDERS`               | `local`                                       | Ordered provider adapters.                                        |
+| `ZIPCLOUD_PROVIDERS`               | `local`                                       | Ordered provider adapters: `local`, `runpod`, `lambda`.           |
+| `ZIPCLOUD_AUTO_FAILOVER`           | `true`                                        | Move active allocations off unhealthy providers.                  |
 | `ZIPCLOUD_DB`                      | `./zipcloud.db`                               | SQLite database path.                                             |
+| `RUNPOD_API_KEY`                   | unset                                         | Enables the RunPod adapter.                                       |
+| `LAMBDA_API_KEY`                   | unset                                         | Lambda Cloud API key.                                             |
+| `LAMBDA_SSH_KEY`                   | unset                                         | Lambda SSH key name(s), comma-separated.                          |
+| `LAMBDA_REGION`                    | `us-west-1`                                   | Lambda region used for launches.                                  |
 
 ### OIDC flow
 
@@ -122,6 +135,9 @@ in SQLite, and rotation revokes the previous token. `POST /auth/logout` revokes
 the cookie token and clears it.
 
 ### Development login
+
+For a runnable login, JWT, refresh and logout example, use
+[`../examples/auth-flow.sh`](../examples/auth-flow.sh).
 
 Set `ZIPCLOUD_ALLOW_DEV_LOGIN=true`, then:
 

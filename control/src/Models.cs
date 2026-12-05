@@ -11,6 +11,28 @@ public sealed record Profile(
     decimal HourlyRate,
     string Region);
 
+public enum ProviderInstanceState
+{
+    Healthy,
+    Lost,
+    Unknown,
+}
+
+public static class Catalog
+{
+    public static readonly IReadOnlyList<Profile> Profiles =
+    [
+        new("gpu-rtx4090", "RTX 4090", "RTX 4090", 24, "16 vCPU", 64, 1024, 0.69m, "eu-west-1"),
+        new("gpu-rtx3090", "RTX 3090", "RTX 3090", 24, "12 vCPU", 48, 750, 0.44m, "eu-west-1"),
+        new("gpu-a100-80", "A100 80 GB", "A100 SXM", 80, "32 vCPU", 128, 2048, 1.89m, "eu-central-1"),
+        new("cpu-build", "Build node", "No GPU", 0, "32 vCPU", 128, 2048, 0.19m, "eu-west-1"),
+    ];
+
+    public static Profile? FindProfile(string id) =>
+        Profiles.FirstOrDefault(profile =>
+            string.Equals(profile.Id, id, StringComparison.OrdinalIgnoreCase));
+}
+
 public sealed record Allocation(
     string Id,
     string TenantId,

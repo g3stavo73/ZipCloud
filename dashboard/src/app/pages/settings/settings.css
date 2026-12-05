@@ -87,3 +87,7 @@ code {
   margin: 6px 0 0;
   color: var(--danger);
 }
+
+.provider-note {
+  margin-top: 10px;
+}

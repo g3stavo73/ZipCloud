@@ -35,6 +35,12 @@ builder.Services.AddSingleton(serviceProvider =>
     new ProviderRegistry(
         ProviderFactory.Create(builder.Configuration),
         serviceProvider.GetRequiredService<ILogger<ProviderRegistry>>()));
+builder.Services.AddSingleton(serviceProvider =>
+    new ProviderReconciler(
+        serviceProvider.GetRequiredService<Store>(),
+        serviceProvider.GetRequiredService<ProviderRegistry>(),
+        serviceProvider.GetRequiredService<AuthOptions>().TenantId,
+        serviceProvider.GetRequiredService<ILogger<ProviderReconciler>>()));
 builder.Services.AddHostedService<ProviderHealthMonitor>();
 
 var app = builder.Build();
@@ -43,15 +49,8 @@ var providerRegistry = app.Services.GetRequiredService<ProviderRegistry>();
 var authOptions = app.Services.GetRequiredService<AuthOptions>();
 var tenantId = authOptions.TenantId;
 
-var profiles = new[]
-{
-    new Profile("gpu-rtx4090", "RTX 4090", "RTX 4090", 24, "16 vCPU", 64, 1024, 0.69m, "eu-west-1"),
-    new Profile("gpu-rtx3090", "RTX 3090", "RTX 3090", 24, "12 vCPU", 48, 750, 0.44m, "eu-west-1"),
-    new Profile("gpu-a100-80", "A100 80 GB", "A100 SXM", 80, "32 vCPU", 128, 2048, 1.89m, "eu-central-1"),
-    new Profile("cpu-build", "Build node", "No GPU", 0, "32 vCPU", 128, 2048, 0.19m, "eu-west-1"),
-};
-
-Profile? FindProfile(string id) => profiles.FirstOrDefault(p => p.Id == id);
+var profiles = Catalog.Profiles;
+Profile? FindProfile(string id) => Catalog.FindProfile(id);
 
 AllocationDto ToDto(Allocation allocation) =>
     new(

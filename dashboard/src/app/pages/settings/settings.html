@@ -98,7 +98,7 @@
         <div class="card__head">
           <div class="card__title">
             <h3>Compute providers</h3>
-            <p>Health checks every 30 seconds; failed providers are skipped</p>
+            <p>Health checks every 30 seconds; active machines fail over automatically</p>
           </div>
           <button class="btn btn--sm" type="button" (click)="refreshProviders()">
             <app-icon name="refresh" />
@@ -125,8 +125,16 @@
                     </span>
                   </div>
                   <app-status-pill
-                    [status]="provider.available ? 'running' : 'failed'"
-                    [label]="provider.available ? 'Available' : 'Unavailable'"
+                    [status]="
+                      !provider.configured ? 'idle' : provider.available ? 'running' : 'failed'
+                    "
+                    [label]="
+                      !provider.configured
+                        ? 'Not configured'
+                        : provider.available
+                          ? 'Available'
+                          : 'Unavailable'
+                    "
                   />
                 </div>
                 @if (provider.lastError) {
@@ -134,6 +142,10 @@
                 }
               }
             </div>
+            <p class="hint provider-note">
+              If a provider fails, its running machines are reprovisioned on the next healthy
+              provider. Set <code>ZIPCLOUD_AUTO_FAILOVER=false</code> to disable this.
+            </p>
           }
         </div>
       </article>
