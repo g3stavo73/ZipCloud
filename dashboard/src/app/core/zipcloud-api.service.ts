@@ -248,7 +248,9 @@ export class ZipCloudApi implements OnDestroy {
     if (this.mode() === 'live') {
       try {
         await firstValueFrom(
-          this.http.post(`${this.baseUrl()}/machines/stop`, {}).pipe(timeout(5000)),
+          this.http
+            .post(`${this.baseUrl()}/machines/stop?id=${encodeURIComponent(id)}`, {})
+            .pipe(timeout(5000)),
         );
       } catch {
         this.toast.push(
