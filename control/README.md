@@ -19,12 +19,12 @@ Machine ids **are** profile ids. The dashboard maps a machine to its
 profile by `machine.id` (`fromControl` in `zipcloud-api.service.ts`), so
 `GET /machines` must return one machine per profile:
 
-| id | gpu | ramGb |
-| --- | --- | --- |
-| `gpu-rtx4090` | RTX 4090 | 64 |
-| `gpu-rtx3090` | RTX 3090 | 48 |
-| `gpu-a100-80` | A100 SXM | 128 |
-| `cpu-build` | No GPU | 128 |
+| id            | gpu      | ramGb |
+| ------------- | -------- | ----- |
+| `gpu-rtx4090` | RTX 4090 | 64    |
+| `gpu-rtx3090` | RTX 3090 | 48    |
+| `gpu-a100-80` | A100 SXM | 128   |
+| `cpu-build`   | No GPU   | 128   |
 
 ## Endpoints
 

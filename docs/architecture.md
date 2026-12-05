@@ -34,12 +34,12 @@ switched to call them.
 
 ## Profiles
 
-| id | gpu | vram | cpu | ram | $/h | region |
-| --- | --- | --- | --- | --- | --- | --- |
-| `gpu-rtx4090` | RTX 4090 | 24 GB | 16 vCPU | 64 GB | 0.69 | eu-west-1 |
-| `gpu-rtx3090` | RTX 3090 | 24 GB | 12 vCPU | 48 GB | 0.44 | eu-west-1 |
+| id            | gpu      | vram  | cpu     | ram    | $/h  | region       |
+| ------------- | -------- | ----- | ------- | ------ | ---- | ------------ |
+| `gpu-rtx4090` | RTX 4090 | 24 GB | 16 vCPU | 64 GB  | 0.69 | eu-west-1    |
+| `gpu-rtx3090` | RTX 3090 | 24 GB | 12 vCPU | 48 GB  | 0.44 | eu-west-1    |
 | `gpu-a100-80` | A100 SXM | 80 GB | 32 vCPU | 128 GB | 1.89 | eu-central-1 |
-| `cpu-build` | No GPU | 0 | 32 vCPU | 128 GB | 0.19 | eu-west-1 |
+| `cpu-build`   | No GPU   | 0     | 32 vCPU | 128 GB | 0.19 | eu-west-1    |
 
 ## Status
 
