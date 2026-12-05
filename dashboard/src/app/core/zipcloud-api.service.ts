@@ -5,6 +5,7 @@ import { createDemoJobs, createDemoMachines, createDemoUsage, MACHINE_PROFILES }
 import { isSameMonth, startOfDay } from './format';
 import type {
   ConnectionMode,
+  ControlJob,
   ControlMachine,
   DailyUsage,
   Health,
@@ -12,6 +13,7 @@ import type {
   Machine,
   MachineProfile,
   MachineStatus,
+  ProviderStatus,
   NewJobRequest,
 } from './models';
 import { ToastService } from './toast.service';
@@ -39,6 +41,7 @@ export class ZipCloudApi implements OnDestroy {
   readonly mode = signal<ConnectionMode>('demo');
   readonly status = signal<'connecting' | 'live' | 'demo'>('connecting');
   readonly health = signal<Health | null>(null);
+  readonly providers = signal<ProviderStatus[]>([]);
   readonly lastError = signal<string | null>(null);
 
   readonly machines = signal<Machine[]>(createDemoMachines(this.bootedAt));
@@ -130,7 +133,12 @@ export class ZipCloudApi implements OnDestroy {
         this.http.get<Health>(`${base}/health`).pipe(timeout(2500)),
       );
       this.health.set(health);
-      await this.loadMachines();
+      await Promise.all([
+        this.loadMachines(),
+        this.loadProviders(),
+        this.loadJobs(),
+        this.loadUsage(),
+      ]);
       this.mode.set('live');
       this.status.set('live');
       this.lastError.set(null);
@@ -148,13 +156,13 @@ export class ZipCloudApi implements OnDestroy {
     this.writeText(STORAGE.apiBase, next);
   }
 
-  setForceDemo(value: boolean): void {
+  setForceDemo(value: boolean, reconnect = true): void {
     this.forceDemo.set(value);
     this.writeText(STORAGE.forceDemo, String(value));
     if (value) {
       this.loadDemoData();
       this.enterDemo('Demo mode is pinned on. Turn it off in Settings to reach the control plane.');
-    } else {
+    } else if (reconnect) {
       void this.connect();
     }
   }
@@ -283,9 +291,33 @@ export class ZipCloudApi implements OnDestroy {
     }, 1600);
   }
 
-  dispatchJob(request: NewJobRequest): boolean {
+  async dispatchJob(request: NewJobRequest): Promise<boolean> {
     const name = request.name.trim();
     if (!name) return false;
+
+    if (this.mode() === 'live') {
+      try {
+        await firstValueFrom(
+          this.http
+            .post(`${this.baseUrl()}/jobs`, {
+              name,
+              kind: request.kind,
+              profileId: request.profileId,
+            })
+            .pipe(timeout(5000)),
+        );
+        await this.loadJobs();
+        this.toast.push('success', 'Job queued', `${name} is waiting for a machine.`);
+        return true;
+      } catch {
+        this.toast.push(
+          'error',
+          'Control plane rejected the request',
+          'Check the API endpoint in Settings.',
+        );
+        return false;
+      }
+    }
 
     const job: Job = {
       id: `job-${Date.now().toString().slice(-6)}-${++this.jobCounter}`,
@@ -302,9 +334,25 @@ export class ZipCloudApi implements OnDestroy {
     return true;
   }
 
-  cancelJob(id: string): void {
+  async cancelJob(id: string): Promise<void> {
     const job = this.jobs().find((item) => item.id === id);
     if (!job || (job.status !== 'queued' && job.status !== 'running')) return;
+
+    if (this.mode() === 'live') {
+      try {
+        await firstValueFrom(
+          this.http
+            .post(`${this.baseUrl()}/jobs/${encodeURIComponent(id)}/cancel`, {})
+            .pipe(timeout(5000)),
+        );
+        await this.loadJobs();
+        this.toast.push('info', 'Job cancelled', job.name);
+      } catch {
+        this.toast.push('error', 'Could not cancel job', 'The job may still be running.');
+      }
+      return;
+    }
+
     this.jobs.update((jobs) =>
       jobs.map((item) =>
         item.id === id
@@ -315,9 +363,25 @@ export class ZipCloudApi implements OnDestroy {
     this.toast.push('info', 'Job cancelled', job.name);
   }
 
-  retryJob(id: string): void {
+  async retryJob(id: string): Promise<void> {
     const job = this.jobs().find((item) => item.id === id);
     if (!job) return;
+
+    if (this.mode() === 'live') {
+      try {
+        await firstValueFrom(
+          this.http
+            .post(`${this.baseUrl()}/jobs/${encodeURIComponent(id)}/retry`, {})
+            .pipe(timeout(5000)),
+        );
+        await this.loadJobs();
+        this.toast.push('info', 'Job re-queued', job.name);
+      } catch {
+        this.toast.push('error', 'Could not retry job', 'Check the control plane connection.');
+      }
+      return;
+    }
+
     this.jobs.update((jobs) =>
       jobs.map((item) =>
         item.id === id
@@ -474,6 +538,53 @@ export class ZipCloudApi implements OnDestroy {
     this.machines.set(createDemoMachines(now));
     this.jobs.set(createDemoJobs(now));
     this.usage.set(createDemoUsage(now));
+  }
+
+  async refreshProviders(): Promise<void> {
+    try {
+      await this.loadProviders();
+    } catch {
+      this.toast.push(
+        'error',
+        'Provider status unavailable',
+        'Check the control plane connection.',
+      );
+    }
+  }
+
+  private async loadProviders(): Promise<void> {
+    const providers = await firstValueFrom(
+      this.http.get<ProviderStatus[]>(`${this.baseUrl()}/providers`).pipe(timeout(2500)),
+    );
+    this.providers.set(providers);
+  }
+
+  private async loadJobs(): Promise<void> {
+    const jobs = await firstValueFrom(
+      this.http.get<ControlJob[]>(`${this.baseUrl()}/jobs`).pipe(timeout(2500)),
+    );
+    this.jobs.set(
+      jobs.map((job) => ({
+        id: job.id,
+        name: job.name,
+        kind: job.kind,
+        profileId: job.profileId,
+        machineId: job.allocationId,
+        status: job.status,
+        progress: job.progress,
+        queuedAt: job.queuedAt,
+        startedAt: job.startedAt,
+        finishedAt: job.finishedAt,
+        cost: job.cost,
+      })),
+    );
+  }
+
+  private async loadUsage(): Promise<void> {
+    const usage = await firstValueFrom(
+      this.http.get<DailyUsage[]>(`${this.baseUrl()}/usage`).pipe(timeout(2500)),
+    );
+    this.usage.set(usage);
   }
 
   private async loadMachines(): Promise<void> {

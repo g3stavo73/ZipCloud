@@ -51,36 +51,100 @@ Allocations and jobs are stored in SQLite. The database path is
 The schema is created automatically on startup. `*.db`, `*.db-shm` and
 `*.db-wal` are ignored by git.
 
-## Provider adapter
+## Provider adapters and failover
 
-The control plane talks to an `IMachineProvider`. The only implementation
-shipped today is `local-development`, which records the allocation and returns
-a synthetic provider instance id. It does **not** rent a real machine.
+The control plane talks to an `IMachineProvider` through `ProviderRegistry`.
+`ZIPCLOUD_PROVIDERS` accepts a comma-separated order, for example
+`runpod,local`. Each adapter reports `IsConfigured`; unconfigured adapters are
+skipped.
+
+- `local` (default) records the allocation and returns a synthetic instance id.
+  It does **not** rent a real machine.
+- `runpod` calls the RunPod REST API. Set `RUNPOD_API_KEY`; optionally override
+  `RUNPOD_BASE_URL` and `RUNPOD_IMAGE`. Per-profile GPU ids can be set with
+  `RUNPOD_GPU_<PROFILE_ID>` (for example `RUNPOD_GPU_GPU_RTX4090`).
+
+`ProviderRegistry` tries adapters in order. A provisioning failure records the
+error, marks the adapter unavailable for 30 seconds, and immediately tries the
+next adapter. A background `ProviderHealthMonitor` checks every configured
+adapter every 30 seconds and updates `GET /providers`. A failed stop still
+surfaces a 502 because the provider may have leaked a machine; check the
+provider console before retrying.
 
 To add a provider, implement `IMachineProvider` and register it in
-`Provider.cs` behind `ZIPCLOUD_PROVIDER`. A real adapter must handle quotes,
-provisioning, termination, status, retries, idempotency and provider errors.
+`ProviderFactory.Create`. A production adapter must handle quotes,
+idempotency, retries, rate limits, termination and provider-side status.
 
 ## Authentication and tenancy
 
-Authentication is optional and intended for local development until the
-dashboard has a proper OIDC flow.
+All API endpoints except `/health`, `/auth/config`, `/auth/login/*`,
+`/auth/callback/*`, `/auth/dev-login`, `/auth/refresh` and `/auth/logout`
+require a bearer JWT or the optional service API key.
 
-| Variable                | Default                                       | Meaning                                                         |
-| ----------------------- | --------------------------------------------- | --------------------------------------------------------------- |
-| `ZIPCLOUD_API_KEY`      | unset                                         | When set, every endpoint except `/health` requires `X-API-Key`. |
-| `ZIPCLOUD_TENANT_ID`    | `default`                                     | Tenant scope written to allocations and jobs.                   |
-| `ZIPCLOUD_CORS_ORIGINS` | `http://localhost:4200,http://127.0.0.1:4200` | Comma-separated allowed browser origins.                        |
-| `ZIPCLOUD_PROVIDER`     | `local`                                       | Provider adapter. Currently only `local` is supported.          |
-| `ZIPCLOUD_DB`           | `./zipcloud.db`                               | SQLite database path.                                           |
+| Variable                           | Default                                       | Meaning                                                           |
+| ---------------------------------- | --------------------------------------------- | ----------------------------------------------------------------- |
+| `ZIPCLOUD_API_KEY`                 | unset                                         | Optional service key accepted as `X-API-Key`.                     |
+| `ZIPCLOUD_JWT_KEY`                 | ephemeral random key                          | HS256 signing key. Set a stable value in production.              |
+| `ZIPCLOUD_JWT_ISSUER`              | `zipcloud-control`                            | JWT `iss` claim.                                                  |
+| `ZIPCLOUD_JWT_AUDIENCE`            | `zipcloud-dashboard`                          | JWT `aud` claim.                                                  |
+| `ZIPCLOUD_JWT_TTL_MINUTES`         | `60`                                          | Access-token lifetime.                                            |
+| `ZIPCLOUD_REFRESH_TTL_DAYS`        | `30`                                          | Refresh-token lifetime.                                           |
+| `ZIPCLOUD_ALLOW_DEV_LOGIN`         | `false`                                       | Enables `POST /auth/dev-login`. Never enable in production.       |
+| `ZIPCLOUD_MICROSOFT_CLIENT_ID`     | unset                                         | Enables Microsoft OIDC when paired with a secret.                 |
+| `ZIPCLOUD_MICROSOFT_CLIENT_SECRET` | unset                                         | Microsoft OIDC client secret.                                     |
+| `ZIPCLOUD_MICROSOFT_TENANT`        | `common`                                      | Microsoft authority tenant.                                       |
+| `ZIPCLOUD_GOOGLE_CLIENT_ID`        | unset                                         | Enables Google OIDC when paired with a secret.                    |
+| `ZIPCLOUD_GOOGLE_CLIENT_SECRET`    | unset                                         | Google OIDC client secret.                                        |
+| `ZIPCLOUD_WEB_URL`                 | `http://localhost:4200`                       | Dashboard URL used for post-login redirects.                      |
+| `ZIPCLOUD_TENANT_ID`               | `default`                                     | Tenant scope written to allocations, jobs and users.              |
+| `ZIPCLOUD_CORS_ORIGINS`            | `http://localhost:4200,http://127.0.0.1:4200` | Comma-separated allowed browser origins. Credentials are allowed. |
+| `ZIPCLOUD_PROVIDERS`               | `local`                                       | Ordered provider adapters.                                        |
+| `ZIPCLOUD_DB`                      | `./zipcloud.db`                               | SQLite database path.                                             |
 
-When `ZIPCLOUD_API_KEY` is set, the dashboard cannot call the API directly
-unless it sends the key. Put the dashboard behind the same authenticated
-proxy/OIDC layer rather than storing a production key in browser storage.
+### OIDC flow
+
+1. The dashboard opens `/auth/login/microsoft` or `/auth/login/google`.
+2. The control plane redirects to the provider with PKCE and an OIDC state.
+3. The provider returns to `/auth/callback/{provider}`.
+4. The callback maps the external subject to a tenant-scoped `users` row, sets
+   an HttpOnly `zipcloud_refresh` cookie and redirects to the dashboard.
+5. The dashboard calls `/auth/refresh`; the API rotates the refresh token and
+   returns a signed JWT plus the user profile.
+6. The dashboard sends `Authorization: Bearer <jwt>` on API calls and refreshes
+   at 80% of the token lifetime.
+
+Refresh cookies are marked `Secure` when the request is HTTPS or
+`ZIPCLOUD_WEB_URL` starts with `https://`. Use an HTTPS dashboard URL in
+production so the browser never sends the refresh token over plain HTTP.
+
+Refresh tokens are random 384-bit values. Only their SHA-256 hashes are stored
+in SQLite, and rotation revokes the previous token. `POST /auth/logout` revokes
+the cookie token and clears it.
+
+### Development login
+
+Set `ZIPCLOUD_ALLOW_DEV_LOGIN=true`, then:
+
+```bash
+curl -X POST http://localhost:5080/auth/dev-login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"operator@example.com","name":"Operator"}'
+```
+
+The response contains `accessToken`, `expiresIn` and `user`, and sets the
+refresh cookie. Use `curl -c cookies.txt` if you want to test `/auth/refresh`.
 
 ## Endpoints
 
-- `GET /health` → `{ service, status, version, provider, authRequired }`
+- `GET /health` → `{ service, status, version, providers, authRequired }`
+- `GET /auth/config` → enabled providers and whether development login is on
+- `GET /auth/login/{provider}` → OIDC challenge (`microsoft` or `google`)
+- `GET /auth/callback/{provider}` → OIDC callback
+- `POST /auth/dev-login` with `{ email, name }` → development session
+- `POST /auth/refresh` → rotates the refresh cookie, returns a new JWT
+- `POST /auth/logout` → revokes the refresh token and clears the cookie
+- `GET /auth/me` → current user
+- `GET /providers` → adapter health and last error
 - `GET /profiles`
 - `GET /machines` → active `AllocationDto[]`; `?all=true` includes inactive
 - `GET /machines/{id}`
@@ -100,11 +164,13 @@ old implicit “stop everything” behavior.
 
 ## Status
 
-0.3.0. Allocations and jobs are durable in SQLite. Machine start/stop uses a
-provider adapter, but the shipped adapter is a local development stub; real
-provider calls remain TODO. Jobs are durable queue records and still do not
-execute. The dashboard still keeps jobs and usage in demo mode until it is
-switched to live job endpoints.
+0.4.0. Allocations, jobs, users and refresh tokens are durable in SQLite.
+Microsoft and Google OIDC login, JWT access tokens, refresh rotation, provider
+health checks and automatic failover are implemented. RunPod is a real REST
+adapter; the default remains the local development stub. Jobs are durable queue
+records and still do not execute. The dashboard reads and writes jobs and usage
+through these endpoints, and RunPod calls need provider-side idempotency and
+leak checks before production use.
 
 ## Tests
 

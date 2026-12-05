@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type { ThemeMode } from '../../core/models';
@@ -9,7 +10,7 @@ import { StatusPillComponent } from '../../shared/status-pill/status-pill';
 
 @Component({
   selector: 'app-settings',
-  imports: [FormsModule, IconComponent, StatusPillComponent],
+  imports: [DatePipe, FormsModule, IconComponent, StatusPillComponent],
   templateUrl: './settings.html',
   styleUrl: './settings.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -31,7 +32,7 @@ export class SettingsPage {
   ];
 
   readonly about = [
-    { label: 'Console version', value: '0.1.0' },
+    { label: 'Console version', value: '0.4.0' },
     { label: 'Frontend', value: 'Angular 22 · TypeScript' },
     { label: 'Reusable widgets', value: 'React 19 · @zipcloud/ui' },
     { label: 'Control plane', value: '.NET 8 minimal API' },
@@ -51,6 +52,10 @@ export class SettingsPage {
   async saveEndpoint(): Promise<void> {
     this.api.setApiBase(this.endpoint());
     await this.testConnection();
+  }
+
+  async refreshProviders(): Promise<void> {
+    await this.api.refreshProviders();
   }
 
   async testConnection(): Promise<void> {

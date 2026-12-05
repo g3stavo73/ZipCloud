@@ -1,131 +1,148 @@
-<div class="shell" [class.shell--nav-open]="navOpen()">
-  <aside class="sidebar" aria-label="Sidebar">
-    <a class="brand" routerLink="/" (click)="closeNav()">
-      <span class="brand__mark"><img src="zipcloud-logo.svg" alt="" /></span>
-      <span class="brand__text">
-        <span class="brand__name">ZipCloud</span>
-        <span class="brand__tag">Heavy cloud</span>
-      </span>
-    </a>
+@if (isAuthRoute()) {
+  <router-outlet />
+} @else {
+  <div class="shell" [class.shell--nav-open]="navOpen()">
+    <aside class="sidebar" aria-label="Sidebar">
+      <a class="brand" routerLink="/" (click)="closeNav()">
+        <span class="brand__mark"><img src="zipcloud-logo.svg" alt="" /></span>
+        <span class="brand__text">
+          <span class="brand__name">ZipCloud</span>
+          <span class="brand__tag">Heavy cloud</span>
+        </span>
+      </a>
 
-    <nav class="nav" aria-label="Main navigation">
-      <span class="nav__label">Workspace</span>
-      @for (item of navItems; track item.path) {
-        <a
-          class="nav__item"
-          [routerLink]="item.path"
-          routerLinkActive="is-active"
-          [routerLinkActiveOptions]="{ exact: item.exact }"
-          (click)="closeNav()"
-        >
-          <app-icon [name]="item.icon" />
-          <span>{{ item.label }}</span>
-          @if (item.path === '/jobs' && api.activeJobs().length) {
-            <span class="nav__badge">{{ api.activeJobs().length }}</span>
-          }
-        </a>
-      }
-    </nav>
+      <nav class="nav" aria-label="Main navigation">
+        <span class="nav__label">Workspace</span>
+        @for (item of navItems; track item.path) {
+          <a
+            class="nav__item"
+            [routerLink]="item.path"
+            routerLinkActive="is-active"
+            [routerLinkActiveOptions]="{ exact: item.exact }"
+            (click)="closeNav()"
+          >
+            <app-icon [name]="item.icon" />
+            <span>{{ item.label }}</span>
+            @if (item.path === '/jobs' && api.activeJobs().length) {
+              <span class="nav__badge">{{ api.activeJobs().length }}</span>
+            }
+          </a>
+        }
+      </nav>
 
-    <div class="sidebar__foot">
-      <div class="connection-card">
-        <div class="connection-card__row">
+      <div class="sidebar__foot">
+        <div class="connection-card">
+          <div class="connection-card__row">
+            <span
+              [class]="
+                'pill pill--' +
+                (api.status() === 'live'
+                  ? 'running'
+                  : api.status() === 'connecting'
+                    ? 'queued'
+                    : 'idle')
+              "
+            >
+              <span class="pill__dot"></span>
+              {{ connectionLabel() }}
+            </span>
+          </div>
+          <p>
+            @if (api.status() === 'live') {
+              Control plane v{{ api.health()?.version ?? '0.4.0' }} ·
+              <a routerLink="/settings" (click)="closeNav()">settings</a>
+            } @else {
+              Demo data.
+              <a routerLink="/settings" (click)="closeNav()">Connect API</a>
+            }
+          </p>
+        </div>
+
+        <div class="user-card">
+          <span class="avatar" aria-hidden="true">{{ userInitials() }}</span>
+          <span class="user-card__meta">
+            <strong>{{ userLabel() }}</strong>
+            <span>{{ userDetail() }}</span>
+          </span>
+          <button
+            class="user-card__signout"
+            type="button"
+            title="Sign out"
+            aria-label="Sign out"
+            (click)="signOut()"
+          >
+            <app-icon name="logout" [size]="15" />
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="backdrop" (click)="closeNav()"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar__left">
+          <button
+            class="icon-btn nav-toggle"
+            type="button"
+            aria-label="Open navigation"
+            (click)="toggleNav()"
+          >
+            <app-icon name="menu" />
+          </button>
+          <a class="topbar__brand" routerLink="/" aria-label="ZipCloud overview">
+            <img src="zipcloud-logo.svg" alt="" />
+          </a>
+          <div class="topbar__titles">
+            <span class="crumb">Console</span>
+            <h1>{{ pageTitle() }}</h1>
+          </div>
+        </div>
+
+        <div class="topbar__actions">
           <span
-            [class]="
-              'pill pill--' +
-              (api.status() === 'live'
-                ? 'running'
-                : api.status() === 'connecting'
-                  ? 'queued'
-                  : 'idle')
-            "
+            [class]="'conn-pill conn-pill--' + api.mode()"
+            [attr.title]="api.lastError() ?? 'Control plane connected'"
           >
             <span class="pill__dot"></span>
-            {{ connectionLabel() }}
+            <span>{{ connectionLabel() }}</span>
           </span>
+          <button
+            class="icon-btn"
+            type="button"
+            [attr.aria-label]="
+              theme.resolved() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+            "
+            (click)="theme.toggle()"
+          >
+            <app-icon [name]="theme.resolved() === 'dark' ? 'sun' : 'moon'" />
+          </button>
+          <span class="avatar" aria-hidden="true">{{ userInitials() }}</span>
         </div>
-        <p>
-          @if (api.status() === 'live') {
-            Control plane v{{ api.health()?.version ?? '0.1.0' }} ·
-            <a routerLink="/settings" (click)="closeNav()">settings</a>
-          } @else {
-            Demo data.
-            <a routerLink="/settings" (click)="closeNav()">Connect API</a>
-          }
-        </p>
-      </div>
+      </header>
 
-      <div class="user-card">
-        <span class="avatar" aria-hidden="true">OP</span>
-        <span class="user-card__meta">
-          <strong>Operator</strong>
-          <span>Local workspace</span>
-        </span>
-      </div>
+      <main class="content">
+        <router-outlet />
+        <footer class="content-footer">
+          <span
+            >ZipCloud console v{{ api.health()?.version ?? '0.4.0' }} ·
+            {{ api.mode() === 'live' ? 'control plane connected' : 'demo data' }}</span
+          >
+          <div class="content-footer__links">
+            <a routerLink="/settings">Settings</a>
+            <a
+              href="https://github.com/g3stavo73/ZipCloud"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              GitHub
+              <app-icon name="external" [size]="11" />
+            </a>
+          </div>
+        </footer>
+      </main>
     </div>
-  </aside>
 
-  <div class="backdrop" (click)="closeNav()"></div>
-
-  <div class="main">
-    <header class="topbar">
-      <div class="topbar__left">
-        <button
-          class="icon-btn nav-toggle"
-          type="button"
-          aria-label="Open navigation"
-          (click)="toggleNav()"
-        >
-          <app-icon name="menu" />
-        </button>
-        <a class="topbar__brand" routerLink="/" aria-label="ZipCloud overview">
-          <img src="zipcloud-logo.svg" alt="" />
-        </a>
-        <div class="topbar__titles">
-          <span class="crumb">Console</span>
-          <h1>{{ pageTitle() }}</h1>
-        </div>
-      </div>
-
-      <div class="topbar__actions">
-        <span
-          [class]="'conn-pill conn-pill--' + api.mode()"
-          [attr.title]="api.lastError() ?? 'Control plane connected'"
-        >
-          <span class="pill__dot"></span>
-          <span>{{ connectionLabel() }}</span>
-        </span>
-        <button
-          class="icon-btn"
-          type="button"
-          [attr.aria-label]="
-            theme.resolved() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
-          "
-          (click)="theme.toggle()"
-        >
-          <app-icon [name]="theme.resolved() === 'dark' ? 'sun' : 'moon'" />
-        </button>
-        <span class="avatar" aria-hidden="true">OP</span>
-      </div>
-    </header>
-
-    <main class="content">
-      <router-outlet />
-      <footer class="content-footer">
-        <span
-          >ZipCloud console v0.1.0 ·
-          {{ api.mode() === 'live' ? 'control plane connected' : 'demo data' }}</span
-        >
-        <div class="content-footer__links">
-          <a routerLink="/settings">Settings</a>
-          <a href="https://github.com/g3stavo73/ZipCloud" target="_blank" rel="noreferrer noopener">
-            GitHub
-            <app-icon name="external" [size]="11" />
-          </a>
-        </div>
-      </footer>
-    </main>
+    <app-toast-host />
   </div>
-
-  <app-toast-host />
-</div>
+}

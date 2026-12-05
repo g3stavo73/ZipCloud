@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
+import { AuthService } from './core/auth.service';
 import { ThemeService } from './core/theme.service';
 import { ZipCloudApi } from './core/zipcloud-api.service';
 import { IconComponent } from './shared/icon/icon';
@@ -23,6 +24,7 @@ interface NavItem {
 })
 export class App {
   readonly api = inject(ZipCloudApi);
+  readonly auth = inject(AuthService);
   readonly theme = inject(ThemeService);
   private readonly router = inject(Router);
 
@@ -52,6 +54,29 @@ export class App {
     return 'Overview';
   });
 
+  readonly isAuthRoute = computed(
+    () => this.url().startsWith('/login') || this.url().startsWith('/auth/callback'),
+  );
+
+  readonly userInitials = computed(() => {
+    const label = this.auth.user()?.name || this.auth.user()?.email || 'OP';
+    return label
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0])
+      .join('')
+      .toUpperCase();
+  });
+
+  readonly userLabel = computed(
+    () => this.auth.user()?.name ?? (this.api.forceDemo() ? 'Demo operator' : 'Operator'),
+  );
+
+  readonly userDetail = computed(
+    () => this.auth.user()?.email ?? (this.api.forceDemo() ? 'Demo workspace' : 'Local workspace'),
+  );
+
   readonly connectionLabel = computed(() => {
     if (this.api.status() === 'live') return 'Live';
     if (this.api.status() === 'connecting') return 'Connecting';
@@ -64,5 +89,10 @@ export class App {
 
   closeNav(): void {
     this.navOpen.set(false);
+  }
+
+  async signOut(): Promise<void> {
+    await this.auth.logout();
+    await this.router.navigate(['/login']);
   }
 }

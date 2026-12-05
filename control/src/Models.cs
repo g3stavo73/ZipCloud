@@ -91,3 +91,46 @@ public static class JobStatus
     public const string Failed = "failed";
     public const string Cancelled = "cancelled";
 }
+
+public sealed record User(
+    string Id,
+    string TenantId,
+    string Provider,
+    string Subject,
+    string Email,
+    string Name,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset LastLoginAt);
+
+public sealed record UserDto(
+    string Id,
+    string Email,
+    string Name,
+    string Provider,
+    string TenantId);
+
+public sealed record RefreshTokenRecord(
+    string Id,
+    string UserId,
+    string TokenHash,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt,
+    DateTimeOffset? RevokedAt);
+
+public sealed record AuthResponse(string AccessToken, int ExpiresIn, UserDto User);
+
+public sealed record AuthProvider(string Id, string Label, bool Enabled);
+
+public sealed record AuthConfig(IReadOnlyList<AuthProvider> Providers, bool DevLoginEnabled);
+
+public sealed record DevLoginRequest(string Email, string Name);
+
+public sealed record ProviderStatus(
+    string Name,
+    bool Available,
+    bool Configured,
+    DateTimeOffset? LastCheckedAt,
+    string? LastError,
+    int ConsecutiveFailures);
+
+public sealed record ProvisionedBy(string Provider, ProviderProvisionResult Result, IReadOnlyList<string> Attempted);

@@ -70,6 +70,30 @@ export interface Health {
   version: string;
 }
 
+export interface ProviderStatus {
+  name: string;
+  available: boolean;
+  configured: boolean;
+  lastCheckedAt?: string;
+  lastError?: string;
+  consecutiveFailures: number;
+}
+
+export interface ControlJob {
+  id: string;
+  name: string;
+  kind: JobKind;
+  profileId: string;
+  allocationId?: string;
+  status: JobStatus;
+  progress: number;
+  queuedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  cost: number;
+  lastError?: string;
+}
+
 export interface ControlMachine {
   id: string;
   profileId: string;

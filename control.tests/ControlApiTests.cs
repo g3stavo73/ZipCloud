@@ -21,15 +21,17 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         _factory = factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("ZIPCLOUD_DB", _databasePath);
-            builder.UseSetting("ZIPCLOUD_PROVIDER", "local");
+            builder.UseSetting("ZIPCLOUD_PROVIDERS", "local");
             builder.UseSetting("ZIPCLOUD_API_KEY", string.Empty);
+            builder.UseSetting("ZIPCLOUD_JWT_KEY", "test-only-jwt-signing-key-with-at-least-32-bytes");
+            builder.UseSetting("ZIPCLOUD_ALLOW_DEV_LOGIN", "true");
         });
     }
 
     [Fact]
     public async Task StartsMultipleAllocationsForTheSameProfile()
     {
-        using var client = _factory.CreateClient();
+        using var client = await AuthenticatedClientAsync();
 
         var first = await StartAsync(client, "gpu-rtx4090", "first");
         var second = await StartAsync(client, "gpu-rtx4090", "second");
@@ -47,7 +49,7 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
     [Fact]
     public async Task StopsAnAllocationAndHidesItFromTheActiveFleet()
     {
-        using var client = _factory.CreateClient();
+        using var client = await AuthenticatedClientAsync();
         var allocation = await StartAsync(client, "gpu-rtx4090", "stop-me");
 
         var withoutId = await client.PostAsync("/machines/stop", null);
@@ -72,7 +74,7 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
     [Fact]
     public async Task QueuesAndCancelsAJobAgainstAnAllocation()
     {
-        using var client = _factory.CreateClient();
+        using var client = await AuthenticatedClientAsync();
         var allocation = await StartAsync(client, "gpu-rtx4090", "job-host");
 
         var response = await client.PostAsJsonAsync("/jobs", new
@@ -113,12 +115,92 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
     }
 
+    [Fact]
+    public async Task RequiresAuthenticationAndAcceptsAValidJwt()
+    {
+        using var anonymous = _factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/machines")).StatusCode);
+
+        using var client = await AuthenticatedClientAsync();
+        var machines = await client.GetFromJsonAsync<List<AllocationDto>>("/machines", JsonOptions);
+        Assert.NotNull(machines);
+
+        using var invalid = _factory.CreateClient();
+        invalid.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "not-a-token");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await invalid.GetAsync("/machines")).StatusCode);
+    }
+
+    [Fact]
+    public async Task RotatesAndRevokesRefreshTokens()
+    {
+        using var client = _factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/auth/dev-login", new
+        {
+            email = "refresh@example.com",
+            name = "Refresh Tester",
+        });
+        login.EnsureSuccessStatusCode();
+        var session = await login.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        Assert.NotNull(session);
+        Assert.Equal(3, session.AccessToken.Split('.').Length);
+
+        var setCookie = login.Headers.GetValues("Set-Cookie").Single();
+        var cookie = setCookie.Split(';', 2)[0];
+        Assert.StartsWith("zipcloud_refresh=", cookie);
+
+        using var refreshRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/refresh");
+        refreshRequest.Headers.Add("Cookie", cookie);
+        var refreshed = await client.SendAsync(refreshRequest);
+        refreshed.EnsureSuccessStatusCode();
+        var rotated = await refreshed.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        Assert.NotNull(rotated);
+        Assert.NotEqual(session.AccessToken, rotated.AccessToken);
+
+        using var logoutRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/logout");
+        logoutRequest.Headers.Add("Cookie", cookie);
+        var logout = await client.SendAsync(logoutRequest);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+
+        using var staleRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/refresh");
+        staleRequest.Headers.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(staleRequest)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ReportsProviderHealthWithoutExposingSecrets()
+    {
+        using var client = await AuthenticatedClientAsync();
+        var statuses = await client.GetFromJsonAsync<List<ProviderStatus>>("/providers", JsonOptions);
+        Assert.NotNull(statuses);
+        Assert.Single(statuses);
+        Assert.Equal("local", statuses[0].Name);
+        Assert.True(statuses[0].Configured);
+        Assert.True(statuses[0].Available);
+    }
+
     public void Dispose()
     {
         foreach (var suffix in new[] { string.Empty, "-shm", "-wal" })
         {
             File.Delete(_databasePath + suffix);
         }
+    }
+
+    private async Task<HttpClient> AuthenticatedClientAsync()
+    {
+        var client = _factory.CreateClient();
+        var login = await client.PostAsJsonAsync("/auth/dev-login", new
+        {
+            email = $"operator-{Guid.NewGuid():N}@example.com",
+            name = "Test Operator",
+        });
+        login.EnsureSuccessStatusCode();
+        var session = await login.Content.ReadFromJsonAsync<AuthResponse>(JsonOptions);
+        Assert.NotNull(session);
+        client.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
+        return client;
     }
 
     private static async Task<AllocationDto> StartAsync(HttpClient client, string profileId, string name)

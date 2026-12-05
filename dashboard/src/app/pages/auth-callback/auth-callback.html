@@ -1,0 +1,17 @@
+<div class="callback">
+  <div class="callback__card">
+    <img src="zipcloud-logo.svg" alt="" class="callback__logo" />
+    @if (failed()) {
+      <div class="callback__icon callback__icon--error">
+        <app-icon name="alert" [size]="22" />
+      </div>
+      <h1>We could not finish signing you in</h1>
+      <p>The control plane did not return a valid session. Your refresh token may have expired.</p>
+      <a class="btn btn--primary" routerLink="/login">Back to sign in</a>
+    } @else {
+      <span class="callback__spinner"></span>
+      <h1>Finishing sign-in</h1>
+      <p>Exchanging your identity for a short-lived access token.</p>
+    }
+  </div>
+</div>

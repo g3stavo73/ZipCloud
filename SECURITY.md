@@ -24,11 +24,16 @@ are already fixed in a supported release. Report those upstream first.
 
 ## Handling secrets
 
-The console never stores provider credentials. Control-plane URLs and UI preferences are kept in
-`localStorage`; do not put tokens or private keys there. Backend secrets belong in the deployment environment,
-not in the repository.
+The console never stores provider credentials. The short-lived access token and display profile live in
+`sessionStorage`; the refresh token is an `HttpOnly`, `SameSite=Lax` cookie that JavaScript cannot read.
+Control-plane URLs and UI preferences are kept in `localStorage`. Backend secrets belong in the deployment
+environment, not in the repository.
 
-The control plane supports an optional `ZIPCLOUD_API_KEY`; when set, all endpoints except `/health`
-require `X-API-Key`. Authentication is not yet OIDC/RBAC, and the local development provider does not
-rent real machines. Do not expose the control plane to the public internet until tenant isolation,
-network policy, audit logging and a real identity provider are in place.
+The control plane authenticates users through Microsoft Entra ID or Google Workspace with OIDC and PKCE,
+issues signed JWT access tokens, and rotates hashed refresh tokens on every use. Set a strong
+`ZIPCLOUD_JWT_KEY` in production; without it the service generates an ephemeral key and invalidates all
+tokens on restart. `ZIPCLOUD_API_KEY` remains an optional service-to-service credential via `X-API-Key`.
+
+Role-based authorization, tenant administration, network policy and audit logging are not complete, and
+the local development provider does not rent real machines. Do not expose the control plane to the public
+internet until those controls are in place.

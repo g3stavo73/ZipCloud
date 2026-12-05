@@ -7,15 +7,24 @@ All notable changes to ZipCloud are recorded here. The format follows
 
 ### Added
 
+- Microsoft and Google OIDC login with PKCE, tenant-scoped user records and a development login for local use.
+- JWT access tokens, rotating refresh tokens stored as SHA-256 hashes, and a smart bearer/API-key authentication scheme.
+- Sign-in screen, auth callback screen, route guard, bearer interceptor, session refresh and sign-out in the dashboard.
+- Provider health monitor with per-adapter status, 30-second cooldown and automatic failover to the next configured provider.
+- RunPod REST adapter alongside the local development adapter, selected with `ZIPCLOUD_PROVIDERS`.
+- Provider health card in Settings and provider status in `GET /health`.
+- Live jobs and usage in the dashboard, including dispatch, cancel and retry against the control plane.
 - Durable SQLite-backed allocations and jobs in the control plane; state now survives restarts.
 - Tenant-scoped allocation ids separate from profile SKUs, so one profile can have multiple machines.
 - Provider adapter boundary with a clearly labelled local-development stub.
 - Optional `X-API-Key` authentication, tenant scoping and restricted CORS configuration.
-- Control-plane integration tests covering multiple allocations, stop semantics, job cancellation and API-key auth.
-- Dashboard support for allocation-based machine data and multiple machines per profile.
+- Control-plane integration tests covering multiple allocations, stop semantics, job cancellation, API-key auth, JWT auth and refresh rotation.
+- Provider registry tests covering failover, unconfigured adapters, health failure and stop routing.
+- Dashboard support for allocation-based machine data, multiple machines per profile and provider health.
 
 ### Changed
 
+- All control-plane API endpoints except health and auth now require a bearer JWT or `X-API-Key`.
 - `POST /machines/stop` now requires an allocation id or an explicit `?all=true`; it no longer stops the fleet implicitly.
 - The dashboard reloads the live fleet after a stop instead of leaving a stale local row.
 

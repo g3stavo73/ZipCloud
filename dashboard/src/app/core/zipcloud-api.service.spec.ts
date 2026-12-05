@@ -64,35 +64,37 @@ describe('ZipCloudApi demo mode', () => {
     expect(machine?.startedAt).toBeUndefined();
   });
 
-  it('queues, cancels and retries a job', () => {
+  it('queues, cancels and retries a job', async () => {
     const api = TestBed.inject(ZipCloudApi);
     const before = api.jobs().length;
 
     expect(
-      api.dispatchJob({ name: 'Shader warmup', kind: 'unreal', profileId: 'gpu-rtx3090' }),
+      await api.dispatchJob({ name: 'Shader warmup', kind: 'unreal', profileId: 'gpu-rtx3090' }),
     ).toBe(true);
     expect(api.jobs().length).toBe(before + 1);
     const job = api.jobs()[0];
     expect(job.status).toBe('queued');
 
-    api.cancelJob(job.id);
+    await api.cancelJob(job.id);
     expect(api.jobs().find((item) => item.id === job.id)?.status).toBe('cancelled');
 
-    api.retryJob(job.id);
+    await api.retryJob(job.id);
     expect(api.jobs().find((item) => item.id === job.id)?.status).toBe('queued');
   });
 
-  it('rejects an empty job name', () => {
+  it('rejects an empty job name', async () => {
     const api = TestBed.inject(ZipCloudApi);
-    expect(api.dispatchJob({ name: '   ', kind: 'build', profileId: 'cpu-build' })).toBe(false);
+    expect(await api.dispatchJob({ name: '   ', kind: 'build', profileId: 'cpu-build' })).toBe(
+      false,
+    );
   });
 
-  it('gives jobs unique ids when dispatched in the same millisecond', () => {
+  it('gives jobs unique ids when dispatched in the same millisecond', async () => {
     const api = TestBed.inject(ZipCloudApi);
     vi.setSystemTime(new Date('2026-12-05T04:00:00Z'));
 
-    api.dispatchJob({ name: 'First', kind: 'build', profileId: 'cpu-build' });
-    api.dispatchJob({ name: 'Second', kind: 'build', profileId: 'cpu-build' });
+    await api.dispatchJob({ name: 'First', kind: 'build', profileId: 'cpu-build' });
+    await api.dispatchJob({ name: 'Second', kind: 'build', profileId: 'cpu-build' });
 
     expect(api.jobs()[0].id).not.toBe(api.jobs()[1].id);
   });

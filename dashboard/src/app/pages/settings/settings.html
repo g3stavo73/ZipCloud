@@ -97,6 +97,50 @@
       <article class="card">
         <div class="card__head">
           <div class="card__title">
+            <h3>Compute providers</h3>
+            <p>Health checks every 30 seconds; failed providers are skipped</p>
+          </div>
+          <button class="btn btn--sm" type="button" (click)="refreshProviders()">
+            <app-icon name="refresh" />
+            Refresh
+          </button>
+        </div>
+        <div class="card__body">
+          @if (api.providers().length === 0) {
+            <p class="hint">Connect to the control plane to see provider health.</p>
+          } @else {
+            <div class="provider-list">
+              @for (provider of api.providers(); track provider.name) {
+                <div class="provider-row">
+                  <div class="provider-row__main">
+                    <strong>{{ provider.name }}</strong>
+                    <span>
+                      @if (!provider.configured) {
+                        Not configured
+                      } @else if (provider.lastCheckedAt) {
+                        Checked {{ provider.lastCheckedAt | date: 'HH:mm:ss' }}
+                      } @else {
+                        Awaiting first check
+                      }
+                    </span>
+                  </div>
+                  <app-status-pill
+                    [status]="provider.available ? 'running' : 'failed'"
+                    [label]="provider.available ? 'Available' : 'Unavailable'"
+                  />
+                </div>
+                @if (provider.lastError) {
+                  <p class="hint provider-row__error">{{ provider.lastError }}</p>
+                }
+              }
+            </div>
+          }
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
             <h3>Appearance</h3>
             <p>Theme preferences for this browser</p>
           </div>

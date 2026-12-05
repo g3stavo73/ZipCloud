@@ -1,0 +1,175 @@
+<div class="auth">
+  <header class="auth__top">
+    <a class="auth__brand" routerLink="/" aria-label="ZipCloud">
+      <img src="zipcloud-logo.svg" alt="" />
+      <span>
+        <strong>ZipCloud</strong>
+        <small>Heavy cloud</small>
+      </span>
+    </a>
+    <button
+      class="auth__theme"
+      type="button"
+      [attr.aria-label]="
+        theme.resolved() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
+      "
+      (click)="theme.toggle()"
+    >
+      <app-icon [name]="theme.resolved() === 'dark' ? 'sun' : 'moon'" />
+    </button>
+  </header>
+
+  <main class="auth__main">
+    <section class="auth__card" aria-labelledby="auth-title">
+      <div class="auth__eyebrow">
+        <span class="auth__pulse"></span>
+        Secure console access
+      </div>
+      <h1 id="auth-title">Sign in to ZipCloud</h1>
+      <p class="auth__lede">
+        Rent GPU capacity, dispatch jobs and watch spend from one control plane. Use your work
+        identity to continue.
+      </p>
+
+      @if (error()) {
+        <div class="auth__error" role="alert">
+          <app-icon name="alert" [size]="16" />
+          <span>{{ error() }}</span>
+        </div>
+      }
+
+      @if (!auth.configReady()) {
+        <div class="auth__loading">
+          <span class="auth__spinner"></span>
+          Checking sign-in options…
+        </div>
+      } @else {
+        @if (anyOauth()) {
+          <div class="auth__providers">
+            @if (microsoft()?.enabled) {
+              <button
+                class="provider"
+                type="button"
+                [disabled]="busy()"
+                (click)="signIn('microsoft')"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path fill="#f25022" d="M2 2h9.4v9.4H2z" />
+                  <path fill="#7fba00" d="M12.6 2H22v9.4h-9.4z" />
+                  <path fill="#00a4ef" d="M2 12.6h9.4V22H2z" />
+                  <path fill="#ffb900" d="M12.6 12.6H22V22h-9.4z" />
+                </svg>
+                <span>Continue with Microsoft</span>
+              </button>
+            }
+            @if (google()?.enabled) {
+              <button class="provider" type="button" [disabled]="busy()" (click)="signIn('google')">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285f4"
+                    d="M21.6 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.4a4.6 4.6 0 0 1-2 3v2.5h3.2c1.9-1.7 3-4.3 3-7.3Z"
+                  />
+                  <path
+                    fill="#34a853"
+                    d="M12 22c2.7 0 5-1 6.6-2.5l-3.2-2.5c-.9.6-2 1-3.4 1-2.6 0-4.8-1.8-5.6-4.1H3.1v2.6A10 10 0 0 0 12 22Z"
+                  />
+                  <path
+                    fill="#fbbc05"
+                    d="M6.4 13.9a6 6 0 0 1 0-3.8V7.5H3.1a10 10 0 0 0 0 9l3.3-2.6Z"
+                  />
+                  <path
+                    fill="#ea4335"
+                    d="M12 6c1.5 0 2.8.5 3.8 1.5l2.8-2.8A10 10 0 0 0 3.1 7.5l3.3 2.6C7.2 7.8 9.4 6 12 6Z"
+                  />
+                </svg>
+                <span>Continue with Google</span>
+              </button>
+            }
+          </div>
+        } @else {
+          <div class="auth__notice">
+            <app-icon name="shield" [size]="17" />
+            <p>
+              Microsoft and Google sign-in are not configured on this control plane. Set
+              <code>ZIPCLOUD_MICROSOFT_CLIENT_ID</code> or <code>ZIPCLOUD_GOOGLE_CLIENT_ID</code>
+              and the matching secret, then reload this page.
+            </p>
+          </div>
+        }
+
+        @if (auth.config().devLoginEnabled) {
+          <div class="auth__divider"><span>or use a development identity</span></div>
+          <form class="auth__dev" (ngSubmit)="devLogin()">
+            <label>
+              <span>Email</span>
+              <input
+                type="email"
+                name="email"
+                autocomplete="email"
+                [ngModel]="email()"
+                (ngModelChange)="email.set($event)"
+                required
+              />
+            </label>
+            <label>
+              <span>Display name</span>
+              <input
+                type="text"
+                name="name"
+                autocomplete="name"
+                [ngModel]="name()"
+                (ngModelChange)="name.set($event)"
+                required
+              />
+            </label>
+            <button class="btn btn--primary auth__submit" type="submit" [disabled]="busy()">
+              @if (busy()) {
+                <span class="auth__spinner"></span>
+                Signing in…
+              } @else {
+                <app-icon name="arrow-up-right" [size]="16" />
+                Continue with development identity
+              }
+            </button>
+          </form>
+        }
+
+        <div class="auth__divider"><span>or explore without an account</span></div>
+        <button class="auth__demo" type="button" (click)="exploreDemo()">
+          <app-icon name="grid" [size]="16" />
+          Open the demo workspace
+        </button>
+      }
+
+      <p class="auth__fineprint">
+        <app-icon name="shield" [size]="13" />
+        Access tokens are short-lived. Refresh tokens stay in an HttpOnly cookie and never touch
+        browser storage.
+      </p>
+    </section>
+
+    <aside class="auth__aside">
+      <span class="auth__aside-label">One control plane</span>
+      <h2>Capacity when you need it. Identity you already trust.</h2>
+      <ul>
+        <li><app-icon name="check" [size]="15" /> Microsoft Entra ID and Google Workspace</li>
+        <li><app-icon name="check" [size]="15" /> JWT access tokens and rotating refresh tokens</li>
+        <li>
+          <app-icon name="check" [size]="15" /> Provider health checks with automatic failover
+        </li>
+      </ul>
+      <div class="auth__aside-foot">
+        <span class="auth__pulse"></span>
+        Control plane ready
+      </div>
+    </aside>
+  </main>
+
+  <footer class="auth__foot">
+    <span>ZipCloud console v0.4.0</span>
+    <a href="https://github.com/g3stavo73/ZipCloud" target="_blank" rel="noreferrer noopener">
+      GitHub
+      <app-icon name="external" [size]="11" />
+    </a>
+  </footer>
+</div>

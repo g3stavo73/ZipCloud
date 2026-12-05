@@ -70,6 +70,32 @@ public sealed class Store
 
             CREATE INDEX IF NOT EXISTS ix_jobs_tenant_queued
                 ON jobs (tenant_id, queued_at);
+
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                email TEXT NOT NULL,
+                name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_login_at TEXT NOT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_users_tenant_provider_subject
+                ON users (tenant_id, provider, subject);
+
+            CREATE TABLE IF NOT EXISTS refresh_tokens (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                revoked_at TEXT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_refresh_tokens_user
+                ON refresh_tokens (user_id, expires_at);
             """;
         command.ExecuteNonQuery();
     }
@@ -242,6 +268,122 @@ public sealed class Store
         command.ExecuteNonQuery();
     }
 
+    public User UpsertUser(
+        string tenantId,
+        string provider,
+        string subject,
+        string email,
+        string name)
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO users (
+                id, tenant_id, provider, subject, email, name, created_at, last_login_at
+            ) VALUES (
+                $id, $tenant, $provider, $subject, $email, $name, $created, $login
+            )
+            ON CONFLICT (tenant_id, provider, subject) DO UPDATE SET
+                email = excluded.email,
+                name = excluded.name,
+                last_login_at = excluded.last_login_at;
+            """;
+        command.Parameters.AddWithValue("$id", $"user-{Guid.NewGuid():N}");
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        command.Parameters.AddWithValue("$provider", provider);
+        command.Parameters.AddWithValue("$subject", subject);
+        command.Parameters.AddWithValue("$email", email);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$created", now.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$login", now.ToString("O", CultureInfo.InvariantCulture));
+        command.ExecuteNonQuery();
+
+        return GetUserByProviderSubject(tenantId, provider, subject)
+            ?? throw new InvalidOperationException("User upsert did not return a record.");
+    }
+
+    public User? GetUserById(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, provider, subject, email, name, created_at, last_login_at
+            FROM users
+            WHERE id = $id AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadUser(reader) : null;
+    }
+
+    public User? GetUserByProviderSubject(string tenantId, string provider, string subject)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, provider, subject, email, name, created_at, last_login_at
+            FROM users
+            WHERE tenant_id = $tenant AND provider = $provider AND subject = $subject
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        command.Parameters.AddWithValue("$provider", provider);
+        command.Parameters.AddWithValue("$subject", subject);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadUser(reader) : null;
+    }
+
+    public void InsertRefreshToken(RefreshTokenRecord token)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO refresh_tokens (id, user_id, token_hash, created_at, expires_at, revoked_at)
+            VALUES ($id, $user, $hash, $created, $expires, $revoked);
+            """;
+        command.Parameters.AddWithValue("$id", token.Id);
+        command.Parameters.AddWithValue("$user", token.UserId);
+        command.Parameters.AddWithValue("$hash", token.TokenHash);
+        command.Parameters.AddWithValue("$created", token.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$expires", token.ExpiresAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue(
+            "$revoked",
+            (object?)token.RevokedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    public RefreshTokenRecord? GetRefreshToken(string tokenHash)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, user_id, token_hash, created_at, expires_at, revoked_at
+            FROM refresh_tokens
+            WHERE token_hash = $hash
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$hash", tokenHash);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadRefreshToken(reader) : null;
+    }
+
+    public void RevokeRefreshToken(string tokenHash)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE refresh_tokens
+            SET revoked_at = $revoked
+            WHERE token_hash = $hash AND revoked_at IS NULL;
+            """;
+        command.Parameters.AddWithValue("$revoked", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$hash", tokenHash);
+        command.ExecuteNonQuery();
+    }
+
     private SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
@@ -285,6 +427,28 @@ public sealed class Store
             reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             (decimal)reader.GetDouble(11),
             reader.IsDBNull(12) ? null : reader.GetString(12));
+
+    private static User ReadUser(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetString(5),
+            DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            DateTimeOffset.Parse(reader.GetString(7), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+
+    private static RefreshTokenRecord ReadRefreshToken(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            DateTimeOffset.Parse(reader.GetString(3), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(5)
+                ? null
+                : DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
 
     private static void AddAllocationParameters(SqliteCommand command, Allocation allocation)
     {

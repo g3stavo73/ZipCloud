@@ -21,6 +21,7 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 
 ## What ships today
 
+- **Identity-first sign-in** — Microsoft Entra ID and Google Workspace through OIDC, short-lived JWT access tokens and rotating refresh tokens in an HttpOnly cookie.
 - **Fleet console** — start and stop GPU machines, watch live utilization rings, session cost and uptime.
 - **Workload queue** — dispatch Unreal, training, build and render jobs, then filter, search, cancel or retry them.
 - **Cost control** — daily spend chart, monthly budget meter, workload mix and CSV export.
@@ -28,17 +29,20 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 - **Responsive by default** — dark and light themes, down to a 390 px phone viewport.
 - **Reusable widgets** — the same React sparkline and usage ring ship as framework-agnostic custom elements for Angular.
 
-The console runs against realistic demo data out of the box. When the C# control plane is reachable, it switches
-to live machine data and health checks. Jobs, usage and invoices stay in demo mode until the console is switched
-to the corresponding control-plane endpoints.
+The console runs against realistic demo data out of the box. When the C# control plane is reachable, it asks for
+an identity, stores the access token in session storage and switches to live machine data and provider health.
+A pinned demo workspace remains available from the sign-in screen. Jobs and usage load from the control plane;
+invoice endpoints remain demo-only.
 
 ## Console tour
 
-| Fleet                                      | Workloads                                  |
+| Sign in                                    | Fleet                                      |
 | ------------------------------------------ | ------------------------------------------ |
-| ![Machines](docs/screenshots/machines.png) | ![Jobs](docs/screenshots/jobs.png)         |
-| **Costs**                                  | **Workspace**                              |
-| ![Billing](docs/screenshots/billing.png)   | ![Settings](docs/screenshots/settings.png) |
+| ![Sign in](docs/screenshots/login.png)     | ![Machines](docs/screenshots/machines.png) |
+| **Workloads**                              | **Costs**                                  |
+| ![Jobs](docs/screenshots/jobs.png)         | ![Billing](docs/screenshots/billing.png)   |
+| **Workspace**                              |                                            |
+| ![Settings](docs/screenshots/settings.png) |                                            |
 
 <p align="center">
   <img src="docs/screenshots/overview-light.png" alt="ZipCloud light theme" width="82%" />
@@ -57,14 +61,57 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:4200>. The dashboard starts in **demo mode** until a control plane is configured.
+Open <http://localhost:4200>. The dashboard starts on the sign-in screen. The control plane is not
+running by default, so use **Open the demo workspace** or start it:
 
-To connect the backend, open **Settings → Control plane** and use:
+```bash
+export ZIPCLOUD_ALLOW_DEV_LOGIN=true
+export ZIPCLOUD_JWT_KEY="$(openssl rand -base64 48)"
+dotnet run --project control/ZipCloud.Control.csproj
+```
+
+Sign in with the development identity, then connect the backend in **Settings → Control plane**:
 
 - `/api` with the Angular dev proxy (forwards to `http://localhost:5080`), or
 - a full URL such as `http://localhost:5080`.
 
-Then press **Save & test**. If the API is unreachable, demo data stays on.
+Press **Save & test**. If the API is unreachable, demo data stays on.
+
+### Microsoft and Google sign-in
+
+Register two OIDC applications and point their redirect URI at the control plane:
+
+| Provider  | Redirect URI                                    |
+| --------- | ----------------------------------------------- |
+| Microsoft | `http://localhost:5080/auth/callback/microsoft` |
+| Google    | `http://localhost:5080/auth/callback/google`    |
+
+Set the matching client id and secret before starting the API:
+
+```bash
+export ZIPCLOUD_MICROSOFT_CLIENT_ID=...
+export ZIPCLOUD_MICROSOFT_CLIENT_SECRET=...
+export ZIPCLOUD_MICROSOFT_TENANT=common
+export ZIPCLOUD_GOOGLE_CLIENT_ID=...
+export ZIPCLOUD_GOOGLE_CLIENT_SECRET=...
+export ZIPCLOUD_WEB_URL=http://localhost:4200
+export ZIPCLOUD_JWT_KEY="$(openssl rand -base64 48)"
+```
+
+The API exposes `/auth/config`, `/auth/login/{provider}`, `/auth/callback/{provider}`,
+`/auth/refresh`, `/auth/logout` and `/auth/me`. Access tokens are HS256 JWTs with a one-hour
+default lifetime; refresh tokens are random 384-bit values stored only as SHA-256 hashes in SQLite
+and delivered as an HttpOnly, SameSite=Lax cookie. The dashboard refreshes automatically at 80% of
+the token lifetime and on a full page reload.
+
+### Provider failover
+
+`GET /providers` reports each adapter's availability, last check time, consecutive failures and
+last error. A background health monitor checks every 30 seconds. A failed provisioning attempt
+marks that adapter unavailable for 30 seconds, and the next request tries the next configured
+adapter (`ZIPCLOUD_PROVIDERS=runpod,local`). Provider health is visible in **Settings → Compute
+providers**. The only shipped adapter is still a local development stub; `runpod` is a real REST
+adapter that requires `RUNPOD_API_KEY`.
 
 ### Production build
 
@@ -161,7 +208,7 @@ ZipCloudApi  ──HTTP──▶  C# control plane  ──▶  providers
 
 - **Angular** owns routing, the shell and all console screens.
 - **React** is limited to reusable visual widgets, exposed as custom elements.
-- **C#** owns the control plane API, durable allocation state and the provider adapter boundary.
+- **C#** owns the control plane API, OIDC/JWT authentication, durable allocation state and the provider adapter boundary.
 - **Rust** provides the `zipcloud` CLI and is the starting point for a node agent; it does not schedule or execute jobs yet.
 - **C++** handles native Unreal and GPU work; the current module is a stub.
 - **Python** provides provisioning and benchmark scaffolds.
@@ -170,12 +217,13 @@ More detail: [docs/architecture.md](docs/architecture.md). Brand assets and pale
 
 ## Status
 
-The frontend is functional end-to-end against demo data. Machine start/stop now creates durable,
-tenant-scoped allocations in SQLite and goes through a provider adapter; the only adapter is a
-local development stub. Optional API-key authentication and restricted CORS are in place, but OIDC,
-RBAC and network isolation are not. Jobs and usage remain durable control-plane records, while the
-console still runs jobs in demo mode. Real provider provisioning, scheduling/execution, object storage
-and invoice APIs remain backend work.
+The frontend is functional end-to-end. Microsoft and Google OIDC login, JWT access tokens, rotating
+refresh tokens, provider health checks and automatic failover are implemented. Machine start/stop
+creates durable, tenant-scoped allocations in SQLite and goes through a provider registry; the
+shipped default is still a local development stub, while RunPod is available when configured.
+RBAC, network isolation, a secret manager and audit logging remain open. Jobs and usage are
+durable control-plane records and the console reads and writes them live. Real scheduling,
+execution, object storage and invoice APIs remain backend work.
 
 ## License
 

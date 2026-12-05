@@ -14,25 +14,34 @@ builder.Services.AddCors(options =>
     options.AddDefaultPolicy(policy =>
         policy.WithOrigins(corsOrigins)
             .AllowAnyMethod()
-            .AllowAnyHeader()));
+            .AllowAnyHeader()
+            .AllowCredentials()));
 
-var app = builder.Build();
-var provider = Providers.Create(builder.Configuration["ZIPCLOUD_PROVIDER"]);
-var tenantId = builder.Configuration["ZIPCLOUD_TENANT_ID"]?.Trim();
-if (string.IsNullOrWhiteSpace(tenantId))
-{
-    tenantId = "default";
-}
+builder.AddZipCloudAuth();
 
-var apiKey = builder.Configuration["ZIPCLOUD_API_KEY"];
 var databasePath = builder.Configuration["ZIPCLOUD_DB"];
 if (string.IsNullOrWhiteSpace(databasePath))
 {
     databasePath = Path.Combine(Directory.GetCurrentDirectory(), "zipcloud.db");
 }
 
-var store = new Store(databasePath);
-store.Initialize();
+builder.Services.AddSingleton(_ =>
+{
+    var store = new Store(databasePath);
+    store.Initialize();
+    return store;
+});
+builder.Services.AddSingleton(serviceProvider =>
+    new ProviderRegistry(
+        ProviderFactory.Create(builder.Configuration),
+        serviceProvider.GetRequiredService<ILogger<ProviderRegistry>>()));
+builder.Services.AddHostedService<ProviderHealthMonitor>();
+
+var app = builder.Build();
+var store = app.Services.GetRequiredService<Store>();
+var providerRegistry = app.Services.GetRequiredService<ProviderRegistry>();
+var authOptions = app.Services.GetRequiredService<AuthOptions>();
+var tenantId = authOptions.TenantId;
 
 var profiles = new[]
 {
@@ -65,18 +74,25 @@ AllocationDto ToDto(Allocation allocation) =>
         allocation.LastError);
 
 app.UseCors();
-app.UseOptionalApiKey(apiKey);
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapZipCloudAuth();
 
 app.MapGet("/health", () => Results.Ok(new
 {
     service = "zipcloud-control",
     status = "ok",
-    version = "0.3.0",
-    provider = provider.Name,
-    authRequired = !string.IsNullOrWhiteSpace(apiKey),
+    version = "0.4.0",
+    providers = providerRegistry.Statuses,
+    authRequired = true,
 }));
 
-app.MapGet("/profiles", () => Results.Ok(profiles.Select(profile => new
+var secured = app.MapGroup(string.Empty).RequireAuthorization();
+
+secured.MapGet("/providers", () => Results.Ok(providerRegistry.Statuses));
+
+secured.MapGet("/profiles", () => Results.Ok(profiles.Select(profile => new
 {
     id = profile.Id,
     name = profile.Name,
@@ -90,13 +106,13 @@ app.MapGet("/profiles", () => Results.Ok(profiles.Select(profile => new
     available = true,
 })));
 
-app.MapGet("/machines", (HttpRequest request) =>
+secured.MapGet("/machines", (HttpRequest request) =>
 {
     var includeInactive = bool.TryParse(request.Query["all"], out var all) && all;
     return Results.Ok(store.ListAllocations(tenantId, includeInactive).Select(ToDto));
 });
 
-app.MapGet("/machines/{id}", (string id) =>
+secured.MapGet("/machines/{id}", (string id) =>
 {
     var allocation = store.GetAllocation(id, tenantId);
     return allocation is null
@@ -104,7 +120,7 @@ app.MapGet("/machines/{id}", (string id) =>
         : Results.Ok(ToDto(allocation));
 });
 
-app.MapPost("/machines/start", async (HttpRequest request, CancellationToken cancellationToken) =>
+secured.MapPost("/machines/start", async (HttpRequest request, CancellationToken cancellationToken) =>
 {
     var profileId = request.Query["profile"].ToString();
     if (string.IsNullOrWhiteSpace(profileId))
@@ -129,7 +145,7 @@ app.MapPost("/machines/start", async (HttpRequest request, CancellationToken can
         profile.Id,
         name,
         AllocationStatus.Starting,
-        provider.Name,
+        "pending",
         null,
         profile.Region,
         profile.Gpu,
@@ -146,17 +162,39 @@ app.MapPost("/machines/start", async (HttpRequest request, CancellationToken can
     store.InsertAllocation(allocation);
     try
     {
-        var provisioned = await provider.ProvisionAsync(profile, allocation, cancellationToken);
+        var provisioned = await providerRegistry.ProvisionAsync(
+            profile,
+            allocation,
+            cancellationToken);
         allocation = allocation with
         {
-            Status = provisioned.Status,
-            ProviderInstanceId = provisioned.InstanceId,
-            StartedAt = provisioned.Status == AllocationStatus.Running
+            Provider = provisioned.Provider,
+            Status = provisioned.Result.Status,
+            ProviderInstanceId = provisioned.Result.InstanceId,
+            StartedAt = provisioned.Result.Status == AllocationStatus.Running
                 ? DateTimeOffset.UtcNow
                 : null,
         };
         store.UpdateAllocation(allocation);
         return Results.Created($"/machines/{allocation.Id}", ToDto(allocation));
+    }
+    catch (ProviderUnavailableException error)
+    {
+        app.Logger.LogError(error, "No provider could provision allocation {AllocationId}", allocation.Id);
+        allocation = allocation with
+        {
+            Status = AllocationStatus.Failed,
+            LastError = error.Message,
+        };
+        store.UpdateAllocation(allocation);
+        return Results.Json(
+            new
+            {
+                error = "no provider could provision this machine",
+                allocationId = allocation.Id,
+                attempted = error.Attempted,
+            },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
     catch (Exception error)
     {
@@ -190,7 +228,7 @@ async Task<IResult> StopAllocationAsync(string id, CancellationToken cancellatio
     store.UpdateAllocation(allocation);
     try
     {
-        await provider.StopAsync(allocation, cancellationToken);
+        await providerRegistry.StopAsync(allocation, cancellationToken);
         allocation = allocation with
         {
             Status = AllocationStatus.Stopped,
@@ -214,7 +252,7 @@ async Task<IResult> StopAllocationAsync(string id, CancellationToken cancellatio
     }
 }
 
-app.MapPost("/machines/stop", async (HttpRequest request, CancellationToken cancellationToken) =>
+secured.MapPost("/machines/stop", async (HttpRequest request, CancellationToken cancellationToken) =>
 {
     var id = request.Query["id"].ToString();
     if (string.IsNullOrWhiteSpace(id))
@@ -257,12 +295,12 @@ app.MapPost("/machines/stop", async (HttpRequest request, CancellationToken canc
     return Results.Ok(new { status = "stopped", stopped = targets });
 });
 
-app.MapPost("/machines/{id}/stop", (string id, CancellationToken cancellationToken) =>
+secured.MapPost("/machines/{id}/stop", (string id, CancellationToken cancellationToken) =>
     StopAllocationAsync(id, cancellationToken));
 
-app.MapGet("/jobs", () => Results.Ok(store.ListJobs(tenantId)));
+secured.MapGet("/jobs", () => Results.Ok(store.ListJobs(tenantId)));
 
-app.MapPost("/jobs", (NewJobRequest request) =>
+secured.MapPost("/jobs", (NewJobRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.Name))
     {
@@ -319,7 +357,7 @@ app.MapPost("/jobs", (NewJobRequest request) =>
     return Results.Created($"/jobs/{job.Id}", job);
 });
 
-app.MapPost("/jobs/{id}/cancel", (string id) =>
+secured.MapPost("/jobs/{id}/cancel", (string id) =>
 {
     var job = store.GetJob(id, tenantId);
     if (job is null)
@@ -336,7 +374,7 @@ app.MapPost("/jobs/{id}/cancel", (string id) =>
     return Results.Ok(job);
 });
 
-app.MapPost("/jobs/{id}/retry", (string id) =>
+secured.MapPost("/jobs/{id}/retry", (string id) =>
 {
     var job = store.GetJob(id, tenantId);
     if (job is null)
@@ -362,7 +400,7 @@ app.MapPost("/jobs/{id}/retry", (string id) =>
     return Results.Ok(job);
 });
 
-app.MapGet("/usage", () =>
+secured.MapGet("/usage", () =>
 {
     var today = DateOnly.FromDateTime(DateTime.UtcNow);
     var allocations = store.ListAllocations(tenantId, includeInactive: true);

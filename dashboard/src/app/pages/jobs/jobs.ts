@@ -111,18 +111,18 @@ export class JobsPage {
     this.search.set((event.target as HTMLInputElement).value);
   }
 
-  submit(): void {
-    if (this.api.dispatchJob(this.draft())) {
+  async submit(): Promise<void> {
+    if (await this.api.dispatchJob(this.draft())) {
       this.modalOpen.set(false);
     }
   }
 
-  cancel(job: Job): void {
-    this.api.cancelJob(job.id);
+  async cancel(job: Job): Promise<void> {
+    await this.api.cancelJob(job.id);
   }
 
-  retry(job: Job): void {
-    this.api.retryJob(job.id);
+  async retry(job: Job): Promise<void> {
+    await this.api.retryJob(job.id);
   }
 
   clearFilters(): void {
