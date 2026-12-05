@@ -9,11 +9,21 @@ public sealed record AvanTRunResult(
     decimal Cost,
     string? Error);
 
+public sealed record AvanTExecutionTarget(
+    string Kind,
+    string Id,
+    string Workload,
+    int CpuCores,
+    long MemoryMb,
+    int MatrixSize,
+    int Threads,
+    decimal HourlyRate);
+
 public interface IAvanTRunner
 {
     Task<AvanTRunResult> RunAsync(
         Job job,
-        Allocation allocation,
+        AvanTExecutionTarget target,
         CancellationToken cancellationToken);
 }
 
@@ -29,7 +39,7 @@ public sealed class AvanTRunner(
 
     public async Task<AvanTRunResult> RunAsync(
         Job job,
-        Allocation allocation,
+        AvanTExecutionTarget target,
         CancellationToken cancellationToken)
     {
         var binary = configuration["AVANT_BIN"];
@@ -39,14 +49,20 @@ public sealed class AvanTRunner(
         }
 
         var matrixSize = Math.Clamp(
-            configuration.GetValue<int?>("ZIPCLOUD_AVANT_MATRIX_SIZE") ?? 128,
+            target.MatrixSize > 0
+                ? target.MatrixSize
+                : configuration.GetValue<int?>("ZIPCLOUD_AVANT_MATRIX_SIZE") ?? 128,
             2,
             2048);
-        var logicalCores = Math.Max(1, Environment.ProcessorCount);
-        var threads = Math.Clamp(
-            configuration.GetValue<int?>("ZIPCLOUD_AVANT_THREADS") ?? Math.Min(logicalCores, 4),
-            1,
-            logicalCores);
+        var logicalCores = Math.Max(1, System.Environment.ProcessorCount);
+        var configuredThreads = configuration.GetValue<int?>("ZIPCLOUD_AVANT_THREADS")
+            ?? Math.Min(logicalCores, 4);
+        var requestedThreads = target.Threads > 0 ? target.Threads : configuredThreads;
+        if (target.CpuCores > 0)
+        {
+            requestedThreads = Math.Min(requestedThreads, target.CpuCores);
+        }
+        var threads = Math.Clamp(requestedThreads, 1, logicalCores);
         var timeout = TimeSpan.FromSeconds(Math.Clamp(
             configuration.GetValue<int?>("ZIPCLOUD_AVANT_TIMEOUT_SECONDS") ?? 300,
             1,
@@ -54,6 +70,13 @@ public sealed class AvanTRunner(
         var workingSetMb = (3L * matrixSize * matrixSize * sizeof(ulong) + 1024 * 1024 - 1)
             / (1024 * 1024);
         var ramMb = Math.Max(64, workingSetMb + 16);
+        if (target.MemoryMb > 0)
+        {
+            ramMb = Math.Max(ramMb, target.MemoryMb);
+        }
+        var workload = string.IsNullOrWhiteSpace(target.Workload)
+            ? "cpu-matmul"
+            : target.Workload;
 
         AvanTProcessOutput output;
         try
@@ -62,7 +85,7 @@ public sealed class AvanTRunner(
                 binary,
                 [
                     "run",
-                    "--workload", "cpu-matmul",
+                    "--workload", workload,
                     "--matrix-size", matrixSize.ToString(CultureInfo.InvariantCulture),
                     "--threads", threads.ToString(CultureInfo.InvariantCulture),
                     "--ram-mb", ramMb.ToString(CultureInfo.InvariantCulture),
@@ -110,7 +133,7 @@ public sealed class AvanTRunner(
                 && wall.TryGetInt64(out var value)
                     ? value
                     : 0;
-            var cost = allocation.HourlyRate *
+            var cost = target.HourlyRate *
                 (decimal)wallMicroseconds / 3_600_000_000m;
             return new AvanTRunResult(
                 true,

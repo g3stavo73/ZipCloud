@@ -1,7 +1,8 @@
 # ZipCloud CLI
 
 The `zipcloud` Rust binary is the command-line client for the ZipCloud control plane. It covers
-health, providers, profiles, machines, jobs, usage and the AvanT-backed compute fabric.
+health, providers, profiles, machines, jobs, usage, the AvanT-backed compute fabric and durable
+AI compute environments.
 
 ## Install
 
@@ -52,14 +53,25 @@ files between users.
 | `zipcloud machines start --profile <id> [--name <name>]`          | Start a machine.                                   |
 | `zipcloud machines stop <id>`                                     | Stop one allocation.                               |
 | `zipcloud machines stop --all`                                    | Stop the fleet explicitly.                         |
-| `zipcloud jobs list [--status <status>]`                          | Queue with optional status filter.                 |
-| `zipcloud jobs submit --name <name> --kind <kind> --profile <id>` | Queue a job.                                       |
+| `zipcloud jobs list [--status <status>] [--environment <id>]`     | Queue with optional filters.                       |
+| `zipcloud jobs get <id>`                                          | One job and its measured execution report.         |
+| `zipcloud jobs submit --name <name> --kind <kind> --profile <id>` | Queue a job on a machine allocation.               |
+| `zipcloud jobs submit ... --environment <id>`                     | Queue a job through an AI environment.             |
 | `zipcloud jobs cancel <id>`                                       | Cancel a queued or running job.                    |
 | `zipcloud jobs retry <id>`                                        | Requeue a finished job.                            |
 | `zipcloud compute contracts`                                      | Versioned AvanT contracts and adapters.            |
 | `zipcloud compute capacity`                                       | Measured compute and memory pools.                 |
+| `zipcloud compute accelerators`                                   | Accelerator pools and device memory.               |
+| `zipcloud compute memory`                                         | Host and device memory domains.                    |
+| `zipcloud compute distributed`                                    | Distributed, reservation and lifecycle status.     |
 | `zipcloud compute plans`                                          | Durable planning history.                          |
 | `zipcloud compute plan ...`                                       | Request a side-effect-free plan.                   |
+| `zipcloud env list`                                               | List AI environments.                              |
+| `zipcloud env show <id>`                                          | One environment and its last AvanT decision.       |
+| `zipcloud env create ...`                                         | Create and validate an AI environment.             |
+| `zipcloud env validate <id>`                                      | Revalidate against current AvanT capacity.         |
+| `zipcloud env run <id> [--name <name>]`                           | Queue a training job on the environment.           |
+| `zipcloud env delete <id>`                                        | Delete an environment with no active jobs.         |
 | `zipcloud usage`                                                  | 14-day usage and cost.                             |
 | `zipcloud completions <shell>`                                    | Bash, zsh or fish completion.                      |
 
@@ -79,6 +91,60 @@ answer, not a transport error. Artificial accelerator units and physical GPU/VRA
 closed while no accelerator backend is compiled in; they are never mapped to CPU. A plan is not a
 reservation or a running job.
 
+## AI environments
+
+An environment is a durable, named AI configuration. Creating one sends its workload, framework,
+CPU, host-memory and accelerator request through the control plane to a real AvanT plan. A
+`configured` environment has a feasible AvanT decision; a `rejected` environment keeps the measured
+reasons for audit. Neither status is a reservation.
+
+```bash
+zipcloud env create --name train-small \
+  --workload cpu-matmul --framework native-cli \
+  --cpu-cores 2 --memory-mb 512 --matrix-size 128 --threads 2
+
+zipcloud env list
+zipcloud env show <environment-id>
+zipcloud env validate <environment-id>
+zipcloud env run <environment-id> --name smoke-train
+zipcloud jobs get <job-id>
+zipcloud env delete <environment-id>
+```
+
+`env run` queues a real `training` job linked to the environment. With
+`ZIPCLOUD_JOB_EXECUTION=true`, the control plane executes it through AvanT's bounded
+`cpu-matmul` runtime and stores the `avant.execution/v1` report. Without the executor, the job
+remains queued and `jobs get` says no report is available yet. Environment jobs have no machine
+allocation and cost `$0.00` in the coordination layer; physical host cost is not metered.
+
+Environment jobs must use `--kind training`; the control plane rejects other kinds. An environment
+with queued or running jobs cannot be deleted. Completed and failed job records keep their
+environment id for audit.
+
+## Execution and monitoring
+
+```bash
+zipcloud jobs list --environment <environment-id>
+zipcloud jobs get <job-id>
+```
+
+`jobs get` prints the queue state, environment or allocation target, cost, timestamps and the
+measured execution fields available in `avant.execution/v1`: checksum, wall time, CPU time,
+thread utilization and peak RSS. It does not fabricate a telemetry feed when no report exists.
+
+## Capability inspection
+
+```bash
+zipcloud compute accelerators
+zipcloud compute memory
+zipcloud compute distributed
+```
+
+These commands read the measured `avant.fabric/v1` contract through the control plane. They show
+accelerator pools with zero capacity, the separate device-memory domain, and the distributed,
+reservation and cancellation flags. `compute capacity` remains the full view and also accepts the
+alias `compute resources`.
+
 ## Output
 
 Text mode uses a cyan title, bold section headings, aligned tables with underlined headers and
@@ -93,6 +159,8 @@ Add `--json` before or after the command. JSON errors go to stderr with the same
 ```bash
 zipcloud --json compute capacity | jq '.avantSchema, .computePools[].id'
 zipcloud --json compute plan --name cpu-ai --cpu-cores 2 --memory-mb 512
+zipcloud --json env list | jq '.[].status'
+zipcloud --json jobs get <job-id> | jq '.resultJson'
 ```
 
 Error shape:

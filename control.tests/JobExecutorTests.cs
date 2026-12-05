@@ -110,6 +110,48 @@ public sealed class JobExecutorTests : IDisposable
         Assert.Null(job.AllocationId);
     }
 
+    [Fact]
+    public async Task CompletesAJobLinkedToAConfiguredEnvironment()
+    {
+        var store = CreateStore();
+        var environment = ConfiguredEnvironment("env-1");
+        store.InsertEnvironment(environment);
+        store.InsertJob(QueuedEnvironmentJob("job-env", environment.Id));
+        var runner = new FakeRunner(new AvanTRunResult(true, "{\"schema\":\"avant.execution/v1\"}", 0m, null));
+        var executor = CreateExecutor(store, runner);
+
+        var ran = await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.True(ran);
+        var job = store.GetJob("job-env", "default");
+        Assert.NotNull(job);
+        Assert.Equal(JobStatus.Completed, job.Status);
+        Assert.Equal(environment.Id, job.EnvironmentId);
+        Assert.Null(job.AllocationId);
+        Assert.NotNull(runner.LastTarget);
+        Assert.Equal("environment", runner.LastTarget.Kind);
+        Assert.Equal(128, runner.LastTarget.MatrixSize);
+        Assert.Equal(2, runner.LastTarget.Threads);
+    }
+
+    [Fact]
+    public async Task FailsAJobWhoseEnvironmentWasRemoved()
+    {
+        var store = CreateStore();
+        store.InsertJob(QueuedEnvironmentJob("job-missing-env", "env-missing"));
+        var runner = new FakeRunner(new AvanTRunResult(true, "{}", 0m, null));
+        var executor = CreateExecutor(store, runner);
+
+        var ran = await executor.RunOnceAsync(CancellationToken.None);
+
+        Assert.True(ran);
+        var job = store.GetJob("job-missing-env", "default");
+        Assert.NotNull(job);
+        Assert.Equal(JobStatus.Failed, job.Status);
+        Assert.Contains("no longer exists", job.LastError);
+        Assert.Equal(0, runner.Calls);
+    }
+
     public void Dispose()
     {
         foreach (var suffix in new[] { string.Empty, "-shm", "-wal" })
@@ -139,6 +181,46 @@ public sealed class JobExecutorTests : IDisposable
             configuration,
             NullLogger<JobExecutor>.Instance);
     }
+
+    private static AiEnvironment ConfiguredEnvironment(string id) =>
+        new(
+            id,
+            "default",
+            "training env",
+            "cpu-matmul",
+            "native-cli",
+            2,
+            512,
+            0,
+            0,
+            0,
+            128,
+            2,
+            EnvironmentStatus.Configured,
+            "plan-1",
+            ["Request fits within measured host CPU and available host RAM."],
+            "{\"schema\":\"avant.plan/v1\",\"feasible\":true}",
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddMinutes(-5),
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+
+    private static Job QueuedEnvironmentJob(string id, string environmentId) =>
+        new(
+            id,
+            "default",
+            id,
+            "training",
+            string.Empty,
+            null,
+            JobStatus.Queued,
+            0,
+            DateTimeOffset.UtcNow,
+            null,
+            null,
+            0,
+            null,
+            null,
+            environmentId);
 
     private static Allocation RunningAllocation(string id, string profileId) =>
         new(
@@ -181,12 +263,15 @@ public sealed class JobExecutorTests : IDisposable
     {
         public int Calls { get; private set; }
 
+        public AvanTExecutionTarget? LastTarget { get; private set; }
+
         public Task<AvanTRunResult> RunAsync(
             Job job,
-            Allocation allocation,
+            AvanTExecutionTarget target,
             CancellationToken cancellationToken)
         {
             Calls++;
+            LastTarget = target;
             return Task.FromResult(result);
         }
     }
@@ -195,7 +280,7 @@ public sealed class JobExecutorTests : IDisposable
     {
         public Task<AvanTRunResult> RunAsync(
             Job job,
-            Allocation allocation,
+            AvanTExecutionTarget target,
             CancellationToken cancellationToken)
         {
             cancellation.Cancel();
@@ -207,7 +292,7 @@ public sealed class JobExecutorTests : IDisposable
     {
         public Task<AvanTRunResult> RunAsync(
             Job job,
-            Allocation allocation,
+            AvanTExecutionTarget target,
             CancellationToken cancellationToken)
         {
             store.UpdateJob(job with

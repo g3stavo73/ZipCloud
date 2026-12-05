@@ -293,6 +293,117 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
     }
 
     [Fact]
+    public async Task CreatesValidatesRunsAndDeletesAnEnvironment()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var script = await WriteFakeAvanTAsync();
+        try
+        {
+            using var factory = _factory.WithWebHostBuilder(builder =>
+                builder.UseSetting("AVANT_BIN", script));
+            using var client = await AuthenticatedClientAsync(factory);
+
+            var created = await client.PostAsJsonAsync("/environments", new
+            {
+                name = "training-env",
+                workload = "cpu-matmul",
+                framework = "native-cli",
+                cpuCores = 2,
+                memoryMb = 512,
+                acceleratorUnits = 0,
+                gpuCount = 0,
+                vramMb = 0,
+                matrixSize = 128,
+                threads = 2,
+            });
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var environment = await created.Content.ReadFromJsonAsync<EnvironmentDto>(JsonOptions);
+            Assert.NotNull(environment);
+            Assert.Equal("configured", environment.Status);
+            Assert.False(string.IsNullOrWhiteSpace(environment.PlanId));
+
+            var listed = await client.GetFromJsonAsync<List<EnvironmentDto>>(
+                "/environments",
+                JsonOptions);
+            Assert.NotNull(listed);
+            Assert.Single(listed);
+
+            var validated = await client.PostAsync(
+                $"/environments/{environment.Id}/validate",
+                null);
+            validated.EnsureSuccessStatusCode();
+            var validatedEnvironment = await validated.Content
+                .ReadFromJsonAsync<EnvironmentDto>(JsonOptions);
+            Assert.NotNull(validatedEnvironment);
+            Assert.Equal("configured", validatedEnvironment.Status);
+            Assert.NotEqual(environment.PlanId, validatedEnvironment.PlanId);
+
+            var wrongKind = await client.PostAsJsonAsync("/jobs", new
+            {
+                name = "wrong kind",
+                kind = "render",
+                environmentId = environment.Id,
+            });
+            Assert.Equal(HttpStatusCode.BadRequest, wrongKind.StatusCode);
+
+            var queued = await client.PostAsJsonAsync(
+                $"/environments/{environment.Id}/jobs",
+                new { name = "smoke train" });
+            Assert.Equal(HttpStatusCode.Created, queued.StatusCode);
+            var job = await queued.Content.ReadFromJsonAsync<Job>(JsonOptions);
+            Assert.NotNull(job);
+            Assert.Equal(environment.Id, job.EnvironmentId);
+            Assert.Equal(string.Empty, job.ProfileId);
+
+            var blockedDelete = await client.DeleteAsync($"/environments/{environment.Id}");
+            Assert.Equal(HttpStatusCode.Conflict, blockedDelete.StatusCode);
+
+            var cancelled = await client.PostAsync($"/jobs/{job.Id}/cancel", null);
+            cancelled.EnsureSuccessStatusCode();
+
+            var deleted = await client.DeleteAsync($"/environments/{environment.Id}");
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            var missing = await client.GetAsync($"/environments/{environment.Id}");
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+        finally
+        {
+            File.Delete(script);
+        }
+    }
+
+    [Fact]
+    public async Task RecordsARejectedEnvironmentWithoutAvanT()
+    {
+        using var client = await AuthenticatedClientAsync();
+
+        var response = await client.PostAsJsonAsync("/environments", new
+        {
+            name = "gpu-env",
+            workload = "cpu-matmul",
+            framework = "native-cli",
+            cpuCores = 2,
+            memoryMb = 512,
+            acceleratorUnits = 1,
+            gpuCount = 0,
+            vramMb = 0,
+            matrixSize = 128,
+            threads = 2,
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var environment = await response.Content.ReadFromJsonAsync<EnvironmentDto>(JsonOptions);
+        Assert.NotNull(environment);
+        Assert.Equal("rejected", environment.Status);
+        Assert.Contains(
+            environment.Reasons,
+            reason => reason.Contains("accelerator", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ReportsComputeUnavailableWithoutAvanT()
     {
         using var client = await AuthenticatedClientAsync();

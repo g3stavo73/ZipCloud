@@ -93,6 +93,34 @@ public sealed class Store
             CREATE INDEX IF NOT EXISTS ix_compute_plans_tenant_created
                 ON compute_plans (tenant_id, created_at);
 
+            CREATE TABLE IF NOT EXISTS ai_environments (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                workload TEXT NOT NULL,
+                framework TEXT NOT NULL,
+                cpu_cores INTEGER NOT NULL,
+                memory_mb INTEGER NOT NULL,
+                accelerator_units INTEGER NOT NULL,
+                gpu_count INTEGER NOT NULL,
+                vram_mb INTEGER NOT NULL,
+                matrix_size INTEGER NOT NULL,
+                threads INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                plan_id TEXT NOT NULL,
+                plan_json TEXT NOT NULL,
+                reasons_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                validated_at TEXT NULL
+            );
+
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_environments_tenant_name
+                ON ai_environments (tenant_id, name);
+
+            CREATE INDEX IF NOT EXISTS ix_ai_environments_tenant_created
+                ON ai_environments (tenant_id, created_at);
+
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
@@ -121,6 +149,7 @@ public sealed class Store
             """;
         command.ExecuteNonQuery();
         EnsureColumn(connection, "jobs", "result_json", "TEXT NULL");
+        EnsureColumn(connection, "jobs", "environment_id", "TEXT NULL");
     }
 
     private static void EnsureColumn(
@@ -242,8 +271,9 @@ public sealed class Store
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                   queued_at, started_at, finished_at, cost, last_error, result_json
+            SELECT id, tenant_id, name, kind, profile_id, allocation_id, environment_id,
+                   status, progress, queued_at, started_at, finished_at, cost, last_error,
+                   result_json
             FROM jobs
             WHERE tenant_id = $tenant
             ORDER BY queued_at DESC;
@@ -263,8 +293,9 @@ public sealed class Store
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                   queued_at, started_at, finished_at, cost, last_error, result_json
+            SELECT id, tenant_id, name, kind, profile_id, allocation_id, environment_id,
+                   status, progress, queued_at, started_at, finished_at, cost, last_error,
+                   result_json
             FROM jobs
             WHERE id = $id AND tenant_id = $tenant
             LIMIT 1;
@@ -281,11 +312,12 @@ public sealed class Store
         using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO jobs (
-                id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                queued_at, started_at, finished_at, cost, last_error, result_json
+                id, tenant_id, name, kind, profile_id, allocation_id, environment_id,
+                status, progress, queued_at, started_at, finished_at, cost, last_error,
+                result_json
             ) VALUES (
-                $id, $tenant, $name, $kind, $profile, $allocation, $status, $progress,
-                $queued, $started, $finished, $cost, $error, $result
+                $id, $tenant, $name, $kind, $profile, $allocation, $environment,
+                $status, $progress, $queued, $started, $finished, $cost, $error, $result
             );
             """;
         AddJobParameters(command, job);
@@ -302,6 +334,7 @@ public sealed class Store
                 kind = $kind,
                 profile_id = $profile,
                 allocation_id = $allocation,
+                environment_id = $environment,
                 status = $status,
                 progress = $progress,
                 queued_at = $queued,
@@ -386,6 +419,140 @@ public sealed class Store
         command.Parameters.AddWithValue("$reasons", JsonSerializer.Serialize(plan.Reasons));
         command.Parameters.AddWithValue("$created", plan.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
         command.ExecuteNonQuery();
+    }
+
+    public List<AiEnvironment> ListEnvironments(string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                   accelerator_units, gpu_count, vram_mb, matrix_size, threads, status,
+                   plan_id, plan_json, reasons_json, created_at, updated_at, validated_at
+            FROM ai_environments
+            WHERE tenant_id = $tenant
+            ORDER BY created_at DESC;
+            """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        var results = new List<AiEnvironment>();
+        while (reader.Read())
+        {
+            results.Add(ReadEnvironment(reader));
+        }
+        return results;
+    }
+
+    public AiEnvironment? GetEnvironment(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                   accelerator_units, gpu_count, vram_mb, matrix_size, threads, status,
+                   plan_id, plan_json, reasons_json, created_at, updated_at, validated_at
+            FROM ai_environments
+            WHERE id = $id AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadEnvironment(reader) : null;
+    }
+
+    public AiEnvironment? GetEnvironmentByName(string name, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                   accelerator_units, gpu_count, vram_mb, matrix_size, threads, status,
+                   plan_id, plan_json, reasons_json, created_at, updated_at, validated_at
+            FROM ai_environments
+            WHERE name = $name AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadEnvironment(reader) : null;
+    }
+
+    public void InsertEnvironment(AiEnvironment environment)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO ai_environments (
+                id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                accelerator_units, gpu_count, vram_mb, matrix_size, threads, status,
+                plan_id, plan_json, reasons_json, created_at, updated_at, validated_at
+            ) VALUES (
+                $id, $tenant, $name, $workload, $framework, $cores, $memory,
+                $accelerators, $gpus, $vram, $matrix, $threads, $status,
+                $plan_id, $plan_json, $reasons, $created, $updated, $validated
+            );
+            """;
+        AddEnvironmentParameters(command, environment);
+        command.ExecuteNonQuery();
+    }
+
+    public void UpdateEnvironment(AiEnvironment environment)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE ai_environments SET
+                name = $name,
+                workload = $workload,
+                framework = $framework,
+                cpu_cores = $cores,
+                memory_mb = $memory,
+                accelerator_units = $accelerators,
+                gpu_count = $gpus,
+                vram_mb = $vram,
+                matrix_size = $matrix,
+                threads = $threads,
+                status = $status,
+                plan_id = $plan_id,
+                plan_json = $plan_json,
+                reasons_json = $reasons,
+                updated_at = $updated,
+                validated_at = $validated
+            WHERE id = $id AND tenant_id = $tenant;
+            """;
+        AddEnvironmentParameters(command, environment);
+        command.ExecuteNonQuery();
+    }
+
+    public bool DeleteEnvironment(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ai_environments WHERE id = $id AND tenant_id = $tenant;";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public int CountJobsForEnvironment(string tenantId, string environmentId, bool activeOnly)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = activeOnly
+            ? """
+              SELECT COUNT(*) FROM jobs
+              WHERE tenant_id = $tenant AND environment_id = $environment
+                AND status IN ('queued', 'running');
+              """
+            : """
+              SELECT COUNT(*) FROM jobs
+              WHERE tenant_id = $tenant AND environment_id = $environment;
+              """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        command.Parameters.AddWithValue("$environment", environmentId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
 
     public User UpsertUser(
@@ -587,14 +754,15 @@ public sealed class Store
             reader.GetString(3),
             reader.GetString(4),
             reader.IsDBNull(5) ? null : reader.GetString(5),
-            reader.GetString(6),
-            reader.GetDouble(7),
-            DateTimeOffset.Parse(reader.GetString(8), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-            reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.GetString(7),
+            reader.GetDouble(8),
+            DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
-            (decimal)reader.GetDouble(11),
-            reader.IsDBNull(12) ? null : reader.GetString(12),
-            reader.IsDBNull(13) ? null : reader.GetString(13));
+            reader.IsDBNull(11) ? null : DateTimeOffset.Parse(reader.GetString(11), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            (decimal)reader.GetDouble(12),
+            reader.IsDBNull(13) ? null : reader.GetString(13),
+            reader.IsDBNull(14) ? null : reader.GetString(14),
+            reader.IsDBNull(6) ? null : reader.GetString(6));
 
     private static ComputePlan ReadComputePlan(SqliteDataReader reader) =>
         new(
@@ -657,6 +825,51 @@ public sealed class Store
         command.Parameters.AddWithValue("$error", (object?)allocation.LastError ?? DBNull.Value);
     }
 
+    private static AiEnvironment ReadEnvironment(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetInt64(6),
+            reader.GetInt32(7),
+            reader.GetInt32(8),
+            reader.GetInt32(9),
+            reader.GetInt32(10),
+            reader.GetInt32(11),
+            reader.GetString(12),
+            reader.GetString(13),
+            JsonSerializer.Deserialize<string[]>(reader.GetString(15)) ?? [],
+            reader.GetString(14),
+            DateTimeOffset.Parse(reader.GetString(16), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            DateTimeOffset.Parse(reader.GetString(17), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
+            reader.IsDBNull(18) ? null : DateTimeOffset.Parse(reader.GetString(18), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
+
+    private static void AddEnvironmentParameters(SqliteCommand command, AiEnvironment environment)
+    {
+        command.Parameters.AddWithValue("$id", environment.Id);
+        command.Parameters.AddWithValue("$tenant", environment.TenantId);
+        command.Parameters.AddWithValue("$name", environment.Name);
+        command.Parameters.AddWithValue("$workload", environment.Workload);
+        command.Parameters.AddWithValue("$framework", environment.Framework);
+        command.Parameters.AddWithValue("$cores", environment.CpuCores);
+        command.Parameters.AddWithValue("$memory", environment.MemoryMb);
+        command.Parameters.AddWithValue("$accelerators", environment.AcceleratorUnits);
+        command.Parameters.AddWithValue("$gpus", environment.GpuCount);
+        command.Parameters.AddWithValue("$vram", environment.VramMb);
+        command.Parameters.AddWithValue("$matrix", environment.MatrixSize);
+        command.Parameters.AddWithValue("$threads", environment.Threads);
+        command.Parameters.AddWithValue("$status", environment.Status);
+        command.Parameters.AddWithValue("$plan_id", environment.PlanId);
+        command.Parameters.AddWithValue("$plan_json", environment.PlanJson);
+        command.Parameters.AddWithValue("$reasons", JsonSerializer.Serialize(environment.Reasons));
+        command.Parameters.AddWithValue("$created", environment.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$updated", environment.UpdatedAt.ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$validated", (object?)environment.ValidatedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
+    }
+
     private static void AddJobParameters(SqliteCommand command, Job job)
     {
         command.Parameters.AddWithValue("$id", job.Id);
@@ -665,6 +878,7 @@ public sealed class Store
         command.Parameters.AddWithValue("$kind", job.Kind);
         command.Parameters.AddWithValue("$profile", job.ProfileId);
         command.Parameters.AddWithValue("$allocation", (object?)job.AllocationId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$environment", (object?)job.EnvironmentId ?? DBNull.Value);
         command.Parameters.AddWithValue("$status", job.Status);
         command.Parameters.AddWithValue("$progress", job.Progress);
         command.Parameters.AddWithValue("$queued", job.QueuedAt.ToString("O", CultureInfo.InvariantCulture));

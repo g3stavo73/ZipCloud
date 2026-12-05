@@ -75,8 +75,9 @@ public sealed record AllocationDto(
 public sealed record NewJobRequest(
     string Name,
     string Kind,
-    string ProfileId,
-    string? AllocationId);
+    string? ProfileId,
+    string? AllocationId,
+    string? EnvironmentId = null);
 
 public sealed record Job(
     string Id,
@@ -92,7 +93,8 @@ public sealed record Job(
     DateTimeOffset? FinishedAt,
     decimal Cost,
     string? LastError,
-    string? ResultJson = null);
+    string? ResultJson = null,
+    string? EnvironmentId = null);
 
 public static class AllocationStatus
 {

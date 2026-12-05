@@ -13,19 +13,21 @@ before ZipCloud can claim an AI-specialized cloud rather than a VM catalogue.
 
 ## 2. Verified baseline
 
-| Check                                                     | Result                              |
-| --------------------------------------------------------- | ----------------------------------- |
-| AvanT `cmake --build` + `ctest`                           | 5/5 pass                            |
-| AvanT `avant fabric --json`                               | Valid `avant.fabric/v1`             |
-| AvanT `avant plan --ram-mb` / `--vram-mb`                 | Exact MB requests; GPU fails closed |
-| `dotnet build control/... -warnaserror`                   | Pass, 0 warnings                    |
-| `dotnet test control.tests/...`                           | 52/52 pass                          |
-| `npm run typecheck`                                       | Pass                                |
-| `npm test`                                                | UI 5/5; dashboard 20/20             |
-| `npm run build`                                           | Pass; compute lazy chunk emitted    |
-| `npm run format:check`                                    | Pass                                |
-| Live control-plane compute probe with a fake AvanT binary | Capacity and plan endpoints pass    |
-| Missing AvanT binary                                      | `503`; no fabricated capacity       |
+| Check                                                     | Result                                  |
+| --------------------------------------------------------- | --------------------------------------- |
+| AvanT `cmake --build` + `ctest`                           | 13/13 pass                              |
+| AvanT `avant fabric --json`                               | Valid `avant.fabric/v1`                 |
+| AvanT `avant plan --ram-mb` / `--vram-mb`                 | Exact MB requests; GPU fails closed     |
+| `dotnet build control/... -warnaserror`                   | Pass, 0 warnings                        |
+| `dotnet test control.tests/...`                           | 62/62 pass                              |
+| `npm run typecheck`                                       | Pass                                    |
+| `npm test`                                                | UI 5/5; dashboard 20/20                 |
+| `npm run build`                                           | Pass; compute lazy chunk emitted        |
+| `npm run format:check`                                    | Pass                                    |
+| Live control-plane compute probe with a fake AvanT binary | Capacity and plan endpoints pass        |
+| Missing AvanT binary                                      | `503`; no fabricated capacity           |
+| Rust CLI `cargo test`                                     | 10/10 pass                              |
+| Live environment create/run/delete with AvanT             | Configured, executed, reported, deleted |
 
 ## 3. Findings and disposition
 

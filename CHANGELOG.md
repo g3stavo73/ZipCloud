@@ -5,8 +5,29 @@ All notable changes to ZipCloud are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Durable tenant-scoped AI environments (`ai_environments`) with AvanT plan validation and
+  `configured`/`rejected` lifecycle states.
+- `GET/POST /environments`, `POST /environments/{id}/validate`, `POST /environments/{id}/jobs` and
+  `DELETE /environments/{id}` control-plane endpoints.
+- `zipcloud env list|show|create|validate|run|delete` commands.
+- `zipcloud jobs get` and `jobs list --environment`, including measured execution report rendering.
+- `zipcloud compute accelerators`, `compute memory` and `compute distributed` capability views.
+- Environment-linked training jobs executed through AvanT with the environment's CPU, memory,
+  matrix and thread settings.
+- `GET /jobs/{id}` and an optional `environment_id` on job records.
+- AvanT plan requests now carry `--workload` and `--framework`; AvanT rejects unsupported values
+  and reports `selected_backend`.
+- `docs/cli-evolution-2026-12-05.md` with the audit, capability matrix and next gates.
+
 ### Changed
 
+- `jobs submit` accepts `--environment` as an alternative to `--profile` while preserving the
+  existing profile/allocation path.
+- `compute capacity` accepts the `compute resources` alias.
+- Control-plane health reports whether the opt-in job executor is enabled.
+- Environment jobs cost `$0.00` in the coordination layer; physical host cost is not metered.
 - `zipcloud` text output uses titled sections, underlined tables, dimmed labels and explicit empty
   states. Status colors remain terminal-only and are disabled by `--no-color` or `NO_COLOR`.
 - `zipcloud` restores the default `SIGPIPE` behavior so commands piped into `head` exit cleanly

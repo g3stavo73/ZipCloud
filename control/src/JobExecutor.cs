@@ -26,19 +26,31 @@ public sealed class JobExecutor(
         foreach (var candidate in queued)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var allocation = ResolveAllocation(candidate);
-            if (allocation is null)
+            var target = ResolveTarget(candidate, out var invalidTarget);
+            if (invalidTarget is not null)
+            {
+                store.UpdateJob(candidate with
+                {
+                    Status = JobStatus.Failed,
+                    Progress = 100,
+                    FinishedAt = DateTimeOffset.UtcNow,
+                    LastError = invalidTarget,
+                });
+                return true;
+            }
+            if (target is null)
             {
                 continue;
             }
 
             var now = DateTimeOffset.UtcNow;
+            var allocationId = target.Kind == "allocation" ? target.Id : null;
             var job = candidate with
             {
                 Status = JobStatus.Running,
                 Progress = 5,
                 StartedAt = now,
-                AllocationId = allocation.Id,
+                AllocationId = allocationId,
                 FinishedAt = null,
                 LastError = null,
             };
@@ -46,7 +58,7 @@ public sealed class JobExecutor(
 
             try
             {
-                var result = await runner.RunAsync(job, allocation, cancellationToken);
+                var result = await runner.RunAsync(job, target, cancellationToken);
                 var latest = store.GetJob(job.Id, _tenantId);
                 if (latest is null || latest.Status == JobStatus.Cancelled)
                 {
@@ -68,16 +80,18 @@ public sealed class JobExecutor(
                 if (result.Succeeded)
                 {
                     logger.LogInformation(
-                        "Job {JobId} completed on allocation {AllocationId}",
+                        "Job {JobId} completed on {TargetKind} {TargetId}",
                         job.Id,
-                        allocation.Id);
+                        target.Kind,
+                        target.Id);
                 }
                 else
                 {
                     logger.LogWarning(
-                        "Job {JobId} failed on allocation {AllocationId}: {Error}",
+                        "Job {JobId} failed on {TargetKind} {TargetId}: {Error}",
                         job.Id,
-                        allocation.Id,
+                        target.Kind,
+                        target.Id,
                         result.Error);
                 }
             }
@@ -136,6 +150,47 @@ public sealed class JobExecutor(
                 break;
             }
         }
+    }
+
+    private AvanTExecutionTarget? ResolveTarget(Job job, out string? invalidTarget)
+    {
+        invalidTarget = null;
+        if (!string.IsNullOrWhiteSpace(job.EnvironmentId))
+        {
+            var environment = store.GetEnvironment(job.EnvironmentId, _tenantId);
+            if (environment is null)
+            {
+                invalidTarget = $"environment {job.EnvironmentId} no longer exists";
+                return null;
+            }
+            if (environment.Status != EnvironmentStatus.Configured)
+            {
+                invalidTarget = $"environment {environment.Id} is {environment.Status}";
+                return null;
+            }
+            return new AvanTExecutionTarget(
+                "environment",
+                environment.Id,
+                environment.Workload,
+                environment.CpuCores,
+                environment.MemoryMb,
+                environment.MatrixSize,
+                environment.Threads,
+                0m);
+        }
+
+        var allocation = ResolveAllocation(job);
+        return allocation is null
+            ? null
+            : new AvanTExecutionTarget(
+                "allocation",
+                allocation.Id,
+                "cpu-matmul",
+                0,
+                0,
+                0,
+                0,
+                allocation.HourlyRate);
     }
 
     private Allocation? ResolveAllocation(Job job)

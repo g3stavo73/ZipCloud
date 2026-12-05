@@ -13,7 +13,7 @@ public sealed class AvanTRunnerTests
         var runner = CreateRunner("/definitely/not/an/avant-binary");
         var result = await runner.RunAsync(
             Job(),
-            Allocation(),
+            Target(),
             CancellationToken.None);
 
         Assert.False(result.Succeeded);
@@ -51,7 +51,7 @@ public sealed class AvanTRunnerTests
             var runner = CreateRunner(script);
             var result = await runner.RunAsync(
                 Job(),
-                Allocation(),
+                Target(),
                 CancellationToken.None);
 
             Assert.True(result.Succeeded);
@@ -92,24 +92,14 @@ public sealed class AvanTRunnerTests
             0,
             null);
 
-    private static Allocation Allocation() =>
+    private static AvanTExecutionTarget Target() =>
         new(
+            "allocation",
             "alloc-1",
-            "default",
-            "gpu-rtx4090",
-            "alloc-1",
-            AllocationStatus.Running,
-            "local",
-            null,
-            "eu-west-1",
-            "RTX 4090",
-            24,
-            "16 vCPU",
-            64,
-            1024,
-            2m,
-            DateTimeOffset.UtcNow.AddMinutes(-5),
-            DateTimeOffset.UtcNow.AddMinutes(-5),
-            null,
-            null);
+            "cpu-matmul",
+            0,
+            0,
+            0,
+            0,
+            2m);
 }

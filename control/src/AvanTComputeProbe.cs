@@ -101,6 +101,8 @@ public sealed class AvanTComputeProbe(
         var output = await RunAsync(
             [
                 "plan",
+                "--workload", query.Workload,
+                "--framework", query.Framework,
                 "--cpu-cores", query.CpuCores.ToString(CultureInfo.InvariantCulture),
                 "--ram-mb", query.RamMb.ToString(CultureInfo.InvariantCulture),
                 "--gpu-count", query.GpuCount.ToString(CultureInfo.InvariantCulture),

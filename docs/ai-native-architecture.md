@@ -1,8 +1,8 @@
 # AI-native ZipCloud architecture
 
-**Status:** implemented slice in 0.5.0. The fabric is measured, the planning path is durable, and
-execution is still limited to the AvanT `cpu-matmul` workload. GPU execution, reservations,
-distributed scheduling and framework adapters remain open.
+**Status:** 0.5.0 slice plus the 2026-12-05 environment stage. The fabric is measured, planning and
+environment configuration are durable, and execution is still limited to the AvanT `cpu-matmul`
+workload. GPU execution, reservations, distributed scheduling and framework adapters remain open.
 
 ## 1. Product thesis
 
@@ -86,18 +86,42 @@ before accepting any field. `ComputePlanner` turns a request into a durable `com
 
 Endpoints:
 
-| Method | Path                  | Purpose                                             |
-| ------ | --------------------- | --------------------------------------------------- |
-| `GET`  | `/compute/contracts`  | Supported workloads, frameworks and AvanT contracts |
-| `GET`  | `/compute/capacity`   | Proxied, validated `avant.fabric/v1` as typed JSON  |
-| `GET`  | `/compute/plans`      | Tenant-scoped planning history                      |
-| `GET`  | `/compute/plans/{id}` | One durable planning decision                       |
-| `POST` | `/compute/plans`      | Validate and plan a workload request                |
+| Method   | Path                          | Purpose                                             |
+| -------- | ----------------------------- | --------------------------------------------------- |
+| `GET`    | `/compute/contracts`          | Supported workloads, frameworks and AvanT contracts |
+| `GET`    | `/compute/capacity`           | Proxied, validated `avant.fabric/v1` as typed JSON  |
+| `GET`    | `/compute/plans`              | Tenant-scoped planning history                      |
+| `GET`    | `/compute/plans/{id}`         | One durable planning decision                       |
+| `POST`   | `/compute/plans`              | Validate and plan a workload request                |
+| `GET`    | `/environments`               | Tenant-scoped AI environment configurations         |
+| `GET`    | `/environments/{id}`          | One environment and its last AvanT decision         |
+| `POST`   | `/environments`               | Create and validate an environment                  |
+| `POST`   | `/environments/{id}/validate` | Re-run the AvanT plan and update the decision       |
+| `POST`   | `/environments/{id}/jobs`     | Queue a training job linked to the environment      |
+| `DELETE` | `/environments/{id}`          | Delete an environment with no active jobs           |
+| `GET`    | `/jobs/{id}`                  | One job and its measured execution report           |
 
 The `compute_plans` table stores the request, status, reasons, raw plan JSON and creation time.
 It is deliberately separate from `jobs`: a plan is not a running workload.
 
-### 4.3 Dashboard
+### 4.3 AI environments
+
+The `ai_environments` table stores a named, tenant-scoped AI configuration:
+
+- workload and framework identity (`cpu-matmul`, `native-cli`);
+- CPU, host-memory, artificial accelerator, GPU and VRAM requests;
+- `matrix_size` and `threads` for the training runtime;
+- lifecycle status (`configured` or `rejected`);
+- last plan id, reasons and raw `avant.plan/v1` JSON;
+- created, updated and validated timestamps.
+
+`EnvironmentService` creates and validates environments through `ComputePlanner`, so every
+decision comes from AvanT. A `configured` environment is a validated configuration, not a
+reservation. `env run` queues a real training job with an `environment_id`; the opt-in executor
+uses the environment's resource settings and stores the measured `avant.execution/v1` report.
+Environment jobs have no machine allocation and cost `$0.00` in the coordination layer.
+
+### 4.4 Dashboard
 
 The **Compute** page:
 
@@ -140,8 +164,11 @@ Dashboard ── GET /compute/capacity ──► probe ──► avant fabric --
 | Logical CPU AI pool                     | Implemented, read-only   | `cpu-ai`; units equal measured logical cores                |
 | Accelerator pool with zero capacity     | Implemented, fail-closed | `accelerator-ai`; `available: false`                        |
 | Host/device memory separation           | Implemented, fail-closed | `host-ai-memory`, `device-ai-memory`                        |
-| Durable planning decisions              | Implemented              | `compute_plans`; 52 control-plane tests                     |
+| Durable planning decisions              | Implemented              | `compute_plans`; 62 control-plane tests                     |
 | CPU execution                           | Implemented, opt-in      | `ZIPCLOUD_JOB_EXECUTION`, `avant run`, `avant.execution/v1` |
+| Durable AI environments                 | Implemented              | `ai_environments`; `env create/show/validate/run/delete`    |
+| Environment-linked training jobs        | Implemented, opt-in      | `environment_id`; executor uses environment resources       |
+| Workload-aware AvanT plan               | Implemented              | `--workload`, `--framework`; `selected_backend`             |
 | GPU execution                           | Not implemented          | Requests rejected                                           |
 | Reservations, cancellation, distributed | Not implemented          | Fabric reports `false`; no lease API                        |
 | PyTorch / CUDA compatibility            | Not claimed              | Adapter status `proposed`; no shim                          |
@@ -162,6 +189,10 @@ Dashboard ── GET /compute/capacity ──► probe ──► avant fabric --
 - artifact and model cache references;
 - per-workload feasibility rules instead of a single `cpu-matmul` workload;
 - quotas per tenant and per sponsored pool.
+
+The first part of Phase B is implemented: environments persist workload/framework identity and
+training parameters, and AvanT plan requests now carry that identity. Model artifacts, datasets,
+per-workload rules and quotas remain open.
 
 ### Phase C — real accelerator backend
 
@@ -221,3 +252,14 @@ dotnet run --project control/ZipCloud.Control.csproj
 ```
 
 Open the dashboard, sign in, connect the control plane in **Settings**, then open **Compute**.
+
+Create and run an environment from the CLI:
+
+```bash
+zipcloud env create --name train-small --cpu-cores 2 --memory-mb 512 \
+  --matrix-size 128 --threads 2
+zipcloud env run <environment-id> --name smoke-train
+zipcloud jobs get <job-id>
+```
+
+See [cli-evolution-2026-12-05.md](cli-evolution-2026-12-05.md) for the audit and capability matrix.

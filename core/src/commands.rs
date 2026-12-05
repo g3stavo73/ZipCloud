@@ -1,9 +1,11 @@
 use crate::api::{
     encode, ApiError, ApiResult, AuthResponse, Client, ComputeCapacity, ComputeContracts,
-    ComputePlan, Health, Job, Machine, Profile, ProviderStatus, UsageDay, User,
+    ComputePlan, Environment, Health, Job, Machine, Profile, ProviderStatus, UsageDay, User,
 };
 use crate::output::{human_bytes, money, short_id, short_time, Output};
-use crate::{AuthCommand, Cli, Commands, ComputeCommand, JobCommand, MachineCommand};
+use crate::{
+    AuthCommand, Cli, Commands, ComputeCommand, EnvCommand, JobCommand, JobKind, MachineCommand,
+};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::PathBuf;
@@ -30,6 +32,7 @@ fn run(cli: Cli, client: &Client, output: &Output) -> ApiResult<i32> {
         Commands::Machines(command) => machines(client, output, command),
         Commands::Jobs(command) => jobs(client, output, command),
         Commands::Compute(command) => compute(client, output, command),
+        Commands::Env(command) => env(client, output, command),
         Commands::Auth(command) => auth(client, output, command),
         Commands::Usage => usage(client, output),
         Commands::Version => version(output),
@@ -73,7 +76,20 @@ fn status(client: &Client, output: &Output) -> ApiResult<i32> {
             },
         ),
         ("providers", format!("{available}/{configured} available")),
+        (
+            "job executor",
+            output.status(if health.job_execution {
+                "available"
+            } else {
+                "unavailable"
+            }),
+        ),
     ]);
+    if !health.job_execution {
+        output.warning(
+            "queued jobs stay queued; start the control plane with ZIPCLOUD_JOB_EXECUTION=true to run them",
+        );
+    }
 
     match machines {
         Some(machines) => {
@@ -268,10 +284,16 @@ fn machines(client: &Client, output: &Output, command: MachineCommand) -> ApiRes
 
 fn jobs(client: &Client, output: &Output, command: JobCommand) -> ApiResult<i32> {
     match command {
-        JobCommand::List { status } => {
+        JobCommand::List {
+            status,
+            environment,
+        } => {
             let mut jobs: Vec<Job> = client.get("/jobs")?;
             if let Some(status) = status {
                 jobs.retain(|job| job.status.eq_ignore_ascii_case(&status));
+            }
+            if let Some(environment) = environment {
+                jobs.retain(|job| job.environment_id.as_deref() == Some(environment.as_str()));
             }
             if output.json {
                 output.print_json(&jobs);
@@ -285,28 +307,60 @@ fn jobs(client: &Client, output: &Output, command: JobCommand) -> ApiResult<i32>
             }
             Ok(0)
         }
+        JobCommand::Get { id } => {
+            let job: Job = client.get(&format!("/jobs/{}", encode(&id)))?;
+            if output.json {
+                output.print_json(&job);
+            } else {
+                print_job(output, &job);
+            }
+            Ok(0)
+        }
         JobCommand::Submit {
             name,
             kind,
             profile,
             allocation,
+            environment,
         } => {
+            if environment.is_some() && (profile.is_some() || allocation.is_some()) {
+                return Err(ApiError::Usage(
+                    "jobs submit accepts either --environment or --profile/--allocation"
+                        .to_string(),
+                ));
+            }
+            if environment.is_none() && profile.is_none() && allocation.is_none() {
+                return Err(ApiError::Usage(
+                    "jobs submit requires --environment or --profile".to_string(),
+                ));
+            }
+            if environment.is_some() && !matches!(kind, JobKind::Training) {
+                return Err(ApiError::Usage(
+                    "environment jobs must use --kind training".to_string(),
+                ));
+            }
             let body = json!({
                 "name": name,
                 "kind": kind.as_str(),
                 "profileId": profile,
                 "allocationId": allocation,
+                "environmentId": environment,
             });
             let job: Job = client.post("/jobs", &body)?;
             if output.json {
                 output.print_json(&job);
             } else {
                 output.success(&format!("queued {} ({})", job.name, job.id));
-                output.kv(&[
+                let mut fields = vec![
                     ("kind", job.kind.clone()),
-                    ("profile", job.profile_id.clone()),
                     ("status", output.status(&job.status)),
-                ]);
+                ];
+                if let Some(environment) = &job.environment_id {
+                    fields.push(("environment", environment.clone()));
+                } else {
+                    fields.push(("profile", job.profile_id.clone()));
+                }
+                output.kv(&fields);
             }
             Ok(0)
         }
@@ -325,6 +379,145 @@ fn jobs(client: &Client, output: &Output, command: JobCommand) -> ApiResult<i32>
                 output.print_json(&job);
             } else {
                 output.success(&format!("requeued {} ({})", job.name, job.id));
+            }
+            Ok(0)
+        }
+    }
+}
+
+fn env(client: &Client, output: &Output, command: EnvCommand) -> ApiResult<i32> {
+    match command {
+        EnvCommand::List => {
+            let environments: Vec<Environment> = client.get("/environments")?;
+            if output.json {
+                output.print_json(&environments);
+            } else {
+                output.title("AI environments");
+                if environments.is_empty() {
+                    output.line("No AI environments.");
+                } else {
+                    print_environment_table(output, &environments);
+                }
+            }
+            Ok(0)
+        }
+        EnvCommand::Show { id } => {
+            let environment: Environment = client.get(&format!("/environments/{}", encode(&id)))?;
+            if output.json {
+                output.print_json(&environment);
+            } else {
+                print_environment(output, &environment);
+            }
+            Ok(0)
+        }
+        EnvCommand::Create {
+            name,
+            workload,
+            framework,
+            cpu_cores,
+            memory_mb,
+            accelerator_units,
+            gpu_count,
+            vram_mb,
+            matrix_size,
+            threads,
+        } => {
+            if cpu_cores == 0 || memory_mb <= 0 || vram_mb < 0 || matrix_size < 2 || threads == 0 {
+                return Err(ApiError::Usage(
+                    "cpu-cores, memory-mb, matrix-size and threads must be greater than zero; vram-mb cannot be negative"
+                        .to_string(),
+                ));
+            }
+            let body = json!({
+                "name": name,
+                "workload": workload,
+                "framework": framework,
+                "cpuCores": cpu_cores,
+                "memoryMb": memory_mb,
+                "acceleratorUnits": accelerator_units,
+                "gpuCount": gpu_count,
+                "vramMb": vram_mb,
+                "matrixSize": matrix_size,
+                "threads": threads,
+            });
+            let environment: Environment = client.post("/environments", &body)?;
+            if output.json {
+                output.print_json(&environment);
+            } else {
+                if environment.status == "configured" {
+                    output.success(&format!(
+                        "configured {} ({})",
+                        environment.name, environment.id
+                    ));
+                } else {
+                    output.warning(&format!(
+                        "recorded {} ({}) as {}",
+                        environment.name, environment.id, environment.status
+                    ));
+                }
+                print_environment(output, &environment);
+            }
+            Ok(if environment.status == "configured" {
+                0
+            } else {
+                6
+            })
+        }
+        EnvCommand::Validate { id } => {
+            let environment: Environment =
+                client.post_empty(&format!("/environments/{}/validate", encode(&id)))?;
+            if output.json {
+                output.print_json(&environment);
+            } else {
+                if environment.status == "configured" {
+                    output.success(&format!(
+                        "validated {} ({})",
+                        environment.name, environment.id
+                    ));
+                } else {
+                    output.warning(&format!(
+                        "{} ({}) is {}",
+                        environment.name, environment.id, environment.status
+                    ));
+                }
+                print_environment(output, &environment);
+            }
+            Ok(if environment.status == "configured" {
+                0
+            } else {
+                6
+            })
+        }
+        EnvCommand::Run { id, name } => {
+            let body = json!({ "name": name });
+            let job: Job = client.post(&format!("/environments/{}/jobs", encode(&id)), &body)?;
+            if output.json {
+                output.print_json(&job);
+            } else {
+                output.success(&format!("queued {} ({})", job.name, job.id));
+                output.kv(&[
+                    ("kind", job.kind.clone()),
+                    (
+                        "environment",
+                        job.environment_id.clone().unwrap_or_else(|| id.clone()),
+                    ),
+                    ("status", output.status(&job.status)),
+                ]);
+                if !client.get::<Health>("/health")?.job_execution {
+                    output.warning(
+                        "the control-plane job executor is disabled; the job will remain queued",
+                    );
+                }
+                output.line(&format!("monitor with: zipcloud jobs get {}", job.id));
+            }
+            Ok(0)
+        }
+        EnvCommand::Delete { id } => {
+            let _: Value = client.delete_empty(&format!("/environments/{}", encode(&id)))?;
+            if output.json {
+                output.print_json(&json!({ "status": "deleted", "id": id }));
+            } else {
+                output.success(&format!("deleted environment {id}"));
             }
             Ok(0)
         }
@@ -362,6 +555,20 @@ fn compute(client: &Client, output: &Output, command: ComputeCommand) -> ApiResu
                     ("detail", accelerator.detail),
                 ]);
             }
+            if let Some(environments) = contracts.environments {
+                output.section("AI environments");
+                output.kv(&[
+                    ("status", output.status(&environments.status)),
+                    ("detail", environments.detail),
+                ]);
+            }
+            if let Some(distributed) = contracts.distributed {
+                output.section("Distributed execution");
+                output.kv(&[
+                    ("status", output.status(&distributed.status)),
+                    ("detail", distributed.detail),
+                ]);
+            }
             Ok(0)
         }
         ComputeCommand::Capacity => {
@@ -370,6 +577,190 @@ fn compute(client: &Client, output: &Output, command: ComputeCommand) -> ApiResu
                 output.print_json(&capacity);
             } else {
                 print_capacity(output, &capacity);
+            }
+            Ok(0)
+        }
+        ComputeCommand::Accelerators => {
+            let capacity: ComputeCapacity = client.get("/compute/capacity")?;
+            if output.json {
+                output.print_json(&json!({
+                    "schema": capacity.schema,
+                    "avantSchema": capacity.avant_schema,
+                    "acceleratorPools": capacity.compute_pools.iter()
+                        .filter(|pool| pool.unit.eq_ignore_ascii_case("accelerator"))
+                        .collect::<Vec<_>>(),
+                    "deviceMemoryPools": capacity.memory_pools.iter()
+                        .filter(|pool| pool.domain.eq_ignore_ascii_case("device_memory"))
+                        .collect::<Vec<_>>(),
+                    "frameworkAdapters": capacity.framework_adapters,
+                }));
+                return Ok(0);
+            }
+            output.title("Artificial accelerators");
+            let pools = capacity
+                .compute_pools
+                .iter()
+                .filter(|pool| pool.unit.eq_ignore_ascii_case("accelerator"))
+                .collect::<Vec<_>>();
+            if pools.is_empty() {
+                output.line("No accelerator pools are reported by AvanT.");
+            } else {
+                let rows = pools
+                    .iter()
+                    .map(|pool| {
+                        vec![
+                            pool.id.clone(),
+                            output.status(if pool.available {
+                                "available"
+                            } else {
+                                "unavailable"
+                            }),
+                            format!("{} / {}", pool.available_units, pool.total_units),
+                            if pool.backend.is_empty() {
+                                "-".to_string()
+                            } else {
+                                pool.backend.clone()
+                            },
+                            pool.detail.clone(),
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                output.table(&["POOL", "STATUS", "AVAILABLE", "BACKEND", "DETAIL"], &rows);
+            }
+            output.section("Device memory");
+            let device = capacity
+                .memory_pools
+                .iter()
+                .filter(|pool| pool.domain.eq_ignore_ascii_case("device_memory"))
+                .collect::<Vec<_>>();
+            if device.is_empty() {
+                output.line("No device-memory domain is reported.");
+            } else {
+                let rows = device
+                    .iter()
+                    .map(|pool| {
+                        vec![
+                            pool.id.clone(),
+                            output.status(if pool.available {
+                                "available"
+                            } else {
+                                "unavailable"
+                            }),
+                            format!(
+                                "{} / {}",
+                                human_bytes(pool.available_bytes),
+                                human_bytes(pool.total_bytes)
+                            ),
+                            if pool.virtualized { "yes" } else { "no" }.to_string(),
+                            pool.detail.clone(),
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                output.table(&["POOL", "STATUS", "AVAILABLE", "VIRTUAL", "DETAIL"], &rows);
+            }
+            output.line("");
+            output.line(
+                "Accelerator and VRAM requests fail closed while no backend reports measured capacity.",
+            );
+            Ok(0)
+        }
+        ComputeCommand::Memory => {
+            let capacity: ComputeCapacity = client.get("/compute/capacity")?;
+            if output.json {
+                output.print_json(&json!({
+                    "schema": capacity.schema,
+                    "avantSchema": capacity.avant_schema,
+                    "memoryPools": capacity.memory_pools,
+                    "limitations": capacity.limitations,
+                }));
+                return Ok(0);
+            }
+            output.title("Memory domains");
+            if capacity.memory_pools.is_empty() {
+                output.line("No memory pools are reported by AvanT.");
+            } else {
+                let rows = capacity
+                    .memory_pools
+                    .iter()
+                    .map(|pool| {
+                        vec![
+                            pool.id.clone(),
+                            pool.domain.clone(),
+                            output.status(if pool.available {
+                                "available"
+                            } else {
+                                "unavailable"
+                            }),
+                            format!(
+                                "{} / {}",
+                                human_bytes(pool.available_bytes),
+                                human_bytes(pool.total_bytes)
+                            ),
+                            if pool.virtualized { "yes" } else { "no" }.to_string(),
+                            pool.detail.clone(),
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                output.table(
+                    &["POOL", "DOMAIN", "STATUS", "AVAILABLE", "VIRTUAL", "DETAIL"],
+                    &rows,
+                );
+            }
+            output.line("");
+            output.line("Host RAM is never reported as VRAM. Device memory is a separate domain.");
+            Ok(0)
+        }
+        ComputeCommand::Distributed => {
+            let capacity: ComputeCapacity = client.get("/compute/capacity")?;
+            if output.json {
+                output.print_json(&json!({
+                    "schema": capacity.schema,
+                    "avantSchema": capacity.avant_schema,
+                    "distributedExecution": capacity.distributed_execution,
+                    "reservations": capacity.reservations,
+                    "cancellation": capacity.cancellation,
+                    "telemetry": capacity.telemetry,
+                    "workloads": capacity.workloads,
+                    "limitations": capacity.limitations,
+                }));
+                return Ok(0);
+            }
+            output.title("Distributed execution");
+            output.kv(&[
+                (
+                    "distributed execution",
+                    output.status(if capacity.distributed_execution {
+                        "available"
+                    } else {
+                        "unavailable"
+                    }),
+                ),
+                (
+                    "reservations",
+                    output.status(if capacity.reservations {
+                        "available"
+                    } else {
+                        "unavailable"
+                    }),
+                ),
+                (
+                    "cancellation",
+                    output.status(if capacity.cancellation {
+                        "available"
+                    } else {
+                        "unavailable"
+                    }),
+                ),
+                ("telemetry", capacity.telemetry.clone()),
+                ("workloads", capacity.workloads.join(", ")),
+            ]);
+            output.section("Boundaries");
+            if capacity.limitations.is_empty() {
+                output.line("No limitations are reported.");
+            } else {
+                for limitation in &capacity.limitations {
+                    output.line(&format!("  - {limitation}"));
+                }
             }
             Ok(0)
         }
@@ -633,6 +1024,10 @@ fn print_job_table(output: &Output, jobs: &[Job]) {
     let rows = jobs
         .iter()
         .map(|job| {
+            let target = match &job.environment_id {
+                Some(environment) => format!("env:{}", short_id(environment)),
+                None => job.profile_id.clone(),
+            };
             vec![
                 short_id(&job.id),
                 job.name.clone(),
@@ -640,14 +1035,167 @@ fn print_job_table(output: &Output, jobs: &[Job]) {
                 output.status(&job.status),
                 format!("{:.0}%", job.progress),
                 money(job.cost),
+                target,
                 short_time(&job.queued_at),
             ]
         })
         .collect::<Vec<_>>();
     output.table(
-        &["ID", "NAME", "KIND", "STATUS", "PROGRESS", "COST", "QUEUED"],
+        &[
+            "ID", "NAME", "KIND", "STATUS", "PROGRESS", "COST", "TARGET", "QUEUED",
+        ],
         &rows,
     );
+}
+
+fn print_job(output: &Output, job: &Job) {
+    output.title(&format!("Job {}", job.name));
+    output.kv(&[
+        ("id", job.id.clone()),
+        ("kind", job.kind.clone()),
+        ("status", output.status(&job.status)),
+        ("progress", format!("{:.0}%", job.progress)),
+        (
+            "environment",
+            job.environment_id
+                .clone()
+                .unwrap_or_else(|| "-".to_string()),
+        ),
+        (
+            "profile",
+            if job.profile_id.is_empty() {
+                "-".to_string()
+            } else {
+                job.profile_id.clone()
+            },
+        ),
+        (
+            "allocation",
+            job.allocation_id.clone().unwrap_or_else(|| "-".to_string()),
+        ),
+        ("cost", money(job.cost)),
+        ("queued", short_time(&job.queued_at)),
+        (
+            "started",
+            short_time(job.started_at.as_deref().unwrap_or("")),
+        ),
+        (
+            "finished",
+            short_time(job.finished_at.as_deref().unwrap_or("")),
+        ),
+        (
+            "last error",
+            job.last_error.clone().unwrap_or_else(|| "-".to_string()),
+        ),
+    ]);
+
+    match job.result_json.as_deref() {
+        Some(report) if !report.trim().is_empty() => {
+            output.section("Measured execution report");
+            match serde_json::from_str::<Value>(report) {
+                Ok(value) => {
+                    let mut fields = Vec::new();
+                    for (key, label) in [
+                        ("schema", "schema"),
+                        ("workload", "workload"),
+                        ("succeeded", "succeeded"),
+                        ("checksum", "checksum"),
+                        ("wall_time_us", "wall time (us)"),
+                        ("cpu_time_us", "cpu time (us)"),
+                        ("thread_utilization_percent", "thread utilization (%)"),
+                    ] {
+                        if let Some(value) = value.get(key) {
+                            let text = value
+                                .as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| value.to_string());
+                            fields.push((label, text));
+                        }
+                    }
+                    if let Some(peak) = value.get("peak_rss_bytes").and_then(Value::as_i64) {
+                        fields.push(("peak RSS", human_bytes(peak)));
+                    }
+                    output.kv(&fields);
+                }
+                Err(_) => output.line(report),
+            }
+        }
+        _ if matches!(job.status.as_str(), "queued" | "running") => {
+            output.section("Measured execution report");
+            output.line("No execution report yet.");
+        }
+        _ => {}
+    }
+}
+
+fn print_environment_table(output: &Output, environments: &[Environment]) {
+    let rows = environments
+        .iter()
+        .map(|environment| {
+            vec![
+                short_id(&environment.id),
+                environment.name.clone(),
+                environment.workload.clone(),
+                output.status(&environment.status),
+                environment.cpu_cores.to_string(),
+                format!("{} MiB", environment.memory_mb),
+                environment.matrix_size.to_string(),
+                environment.threads.to_string(),
+                short_time(&environment.updated_at),
+            ]
+        })
+        .collect::<Vec<_>>();
+    output.table(
+        &[
+            "ID", "NAME", "WORKLOAD", "STATUS", "CORES", "MEMORY", "MATRIX", "THREADS", "UPDATED",
+        ],
+        &rows,
+    );
+}
+
+fn print_environment(output: &Output, environment: &Environment) {
+    output.kv(&[
+        ("id", environment.id.clone()),
+        ("name", environment.name.clone()),
+        ("status", output.status(&environment.status)),
+        ("workload", environment.workload.clone()),
+        ("framework", environment.framework.clone()),
+        ("cpu cores", environment.cpu_cores.to_string()),
+        ("memory", format!("{} MiB", environment.memory_mb)),
+        (
+            "accelerators",
+            format!(
+                "{} artificial / {} GPU",
+                environment.accelerator_units, environment.gpu_count
+            ),
+        ),
+        ("vram", format!("{} MiB", environment.vram_mb)),
+        ("matrix size", environment.matrix_size.to_string()),
+        ("threads", environment.threads.to_string()),
+        ("plan", environment.plan_id.clone()),
+        ("created", short_time(&environment.created_at)),
+        ("updated", short_time(&environment.updated_at)),
+        (
+            "validated",
+            short_time(environment.validated_at.as_deref().unwrap_or("")),
+        ),
+    ]);
+    if !environment.reasons.is_empty() {
+        output.section("Last AvanT decision");
+        for reason in &environment.reasons {
+            output.line(&format!("  - {reason}"));
+        }
+    }
+    output.section("Lifecycle");
+    if environment.status == "configured" {
+        output.line("  Configured and validated. This is not a reservation.");
+        output.line(&format!(
+            "  Run a training job with: zipcloud env run {}",
+            environment.id
+        ));
+    } else {
+        output.line("  Rejected. Adjust the request and validate again.");
+    }
 }
 
 fn print_capacity(output: &Output, capacity: &ComputeCapacity) {

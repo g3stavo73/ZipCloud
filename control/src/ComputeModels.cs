@@ -46,6 +46,8 @@ public sealed record AvanTFabric(
     IReadOnlyList<string> Limitations);
 
 public sealed record AvanTPlanQuery(
+    string Workload,
+    string Framework,
     int CpuCores,
     long RamMb,
     int GpuCount,
@@ -127,6 +129,7 @@ public static class ComputeCatalog
 {
     public const string CpuMatmulWorkload = "cpu-matmul";
     public const string NativeCliFramework = "native-cli";
+    public const string EnvironmentSchema = "zipcloud.environments/v1";
 
     public static readonly IReadOnlyList<string> Workloads = [CpuMatmulWorkload];
     public static readonly IReadOnlyList<string> Frameworks = [NativeCliFramework];

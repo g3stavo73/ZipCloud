@@ -136,6 +136,12 @@ impl Output {
         }
     }
 
+    pub fn warning(&self, text: &str) {
+        if !self.json {
+            eprintln!("{} {text}", self.paint("1;33", "warning:"));
+        }
+    }
+
     fn paint(&self, code: &str, text: &str) -> String {
         if self.color && code != "0" {
             format!("\x1b[{code}m{text}\x1b[0m")

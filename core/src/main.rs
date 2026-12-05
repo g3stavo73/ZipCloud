@@ -16,7 +16,7 @@ const DEFAULT_API: &str = "http://localhost:5080";
                   The CLI reads measured AvanT fabric capacity, plans logical AI compute,\n\
                   and manages machines and jobs. It never invents accelerator capacity:\n\
                   rejected plans are reported as rejected.",
-    after_help = "Examples:\n  zipcloud status\n  zipcloud profiles\n  zipcloud machines start --profile gpu-rtx4090\n  zipcloud jobs submit --name train --kind training --profile gpu-rtx4090\n  zipcloud compute capacity\n  zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512\n  zipcloud --json compute capacity\n\nEnvironment:\n  ZIPCLOUD_API      Control-plane base URL (default http://localhost:5080)\n  ZIPCLOUD_TOKEN    Bearer token for protected endpoints\n  NO_COLOR          Disable ANSI color\n\nExit codes:\n  0 success, 1 API/runtime error, 2 usage, 3 auth, 4 connection/timeout,\n  5 not found, 6 conflict or rejected plan, 7 unavailable."
+    after_help = "Examples:\n  zipcloud status\n  zipcloud profiles\n  zipcloud machines start --profile gpu-rtx4090\n  zipcloud jobs submit --name train --kind training --profile gpu-rtx4090\n  zipcloud env create --name train-small --cpu-cores 2 --memory-mb 512\n  zipcloud env run <environment-id> --name smoke-train\n  zipcloud jobs get <job-id>\n  zipcloud compute capacity\n  zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512\n  zipcloud --json compute capacity\n\nEnvironment:\n  ZIPCLOUD_API      Control-plane base URL (default http://localhost:5080)\n  ZIPCLOUD_TOKEN    Bearer token for protected endpoints\n  NO_COLOR          Disable ANSI color\n\nExit codes:\n  0 success, 1 API/runtime error, 2 usage, 3 auth, 4 connection/timeout,\n  5 not found, 6 conflict or rejected plan, 7 unavailable."
 )]
 pub struct Cli {
     /// Control-plane base URL.
@@ -74,6 +74,9 @@ pub enum Commands {
     /// Inspect measured AI fabric and request compute plans.
     #[command(subcommand)]
     Compute(ComputeCommand),
+    /// Create and manage durable AI compute environments.
+    #[command(subcommand, alias = "environments")]
+    Env(EnvCommand),
     /// Authenticate and inspect the current user.
     #[command(subcommand)]
     Auth(AuthCommand),
@@ -128,6 +131,14 @@ pub enum JobCommand {
         /// Filter by status: queued, running, completed, failed, cancelled.
         #[arg(long)]
         status: Option<String>,
+        /// Filter by AI environment id.
+        #[arg(long)]
+        environment: Option<String>,
+    },
+    /// Show one job and its measured execution report.
+    Get {
+        /// Job id.
+        id: String,
     },
     /// Queue a job.
     Submit {
@@ -137,12 +148,15 @@ pub enum JobCommand {
         /// Job kind.
         #[arg(long, value_enum)]
         kind: JobKind,
-        /// Machine profile id.
+        /// Machine profile id. Required unless --environment is used.
         #[arg(long)]
-        profile: String,
+        profile: Option<String>,
         /// Existing allocation id.
         #[arg(long)]
         allocation: Option<String>,
+        /// AI environment id. Runs through AvanT without a machine allocation.
+        #[arg(long)]
+        environment: Option<String>,
     },
     /// Cancel a queued or running job.
     Cancel {
@@ -161,7 +175,14 @@ pub enum ComputeCommand {
     /// Show versioned AvanT contracts.
     Contracts,
     /// Show measured compute and memory pools.
+    #[command(alias = "resources")]
     Capacity,
+    /// Inspect artificial accelerator pools and device memory.
+    Accelerators,
+    /// Inspect host and device memory domains.
+    Memory,
+    /// Inspect distributed execution and lifecycle capabilities.
+    Distributed,
     /// List durable compute plans.
     Plans,
     /// Request a side-effect-free compute plan.
@@ -190,6 +211,68 @@ pub enum ComputeCommand {
         /// Requested physical VRAM in MiB.
         #[arg(long, default_value_t = 0)]
         vram_mb: i64,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum EnvCommand {
+    /// List AI environments.
+    List,
+    /// Show one AI environment and its last AvanT decision.
+    Show {
+        /// Environment id.
+        id: String,
+    },
+    /// Create an AI environment and validate it through AvanT.
+    Create {
+        /// Environment name.
+        #[arg(long)]
+        name: String,
+        /// Workload id.
+        #[arg(long, default_value = "cpu-matmul")]
+        workload: String,
+        /// Framework adapter id.
+        #[arg(long, default_value = "native-cli")]
+        framework: String,
+        /// Requested CPU cores.
+        #[arg(long, default_value_t = 2)]
+        cpu_cores: u32,
+        /// Requested host memory in MiB.
+        #[arg(long, default_value_t = 512)]
+        memory_mb: i64,
+        /// Requested artificial accelerator units.
+        #[arg(long, default_value_t = 0)]
+        accelerator_units: u32,
+        /// Requested physical GPU count.
+        #[arg(long, default_value_t = 0)]
+        gpu_count: u32,
+        /// Requested physical VRAM in MiB.
+        #[arg(long, default_value_t = 0)]
+        vram_mb: i64,
+        /// Matrix size for cpu-matmul training runs.
+        #[arg(long, default_value_t = 128)]
+        matrix_size: u32,
+        /// Worker threads for cpu-matmul training runs.
+        #[arg(long, default_value_t = 2)]
+        threads: u32,
+    },
+    /// Revalidate an environment against current AvanT capacity.
+    Validate {
+        /// Environment id.
+        id: String,
+    },
+    /// Queue a training job on a configured environment.
+    Run {
+        /// Environment id.
+        id: String,
+        /// Optional job name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Delete an environment with no active jobs.
+    Delete {
+        /// Environment id.
+        id: String,
     },
 }
 

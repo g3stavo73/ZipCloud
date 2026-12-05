@@ -89,6 +89,8 @@ public sealed class ComputePlanner(
 
         var plan = await probe.PlanAsync(
             new AvanTPlanQuery(
+                workload,
+                framework,
                 request.CpuCores,
                 request.MemoryMb,
                 request.GpuCount,

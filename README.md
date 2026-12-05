@@ -26,6 +26,7 @@ keep conventional GPU machines as a fallback rather than the product identity.
 ## What ships today
 
 - **AI compute fabric** — a **Compute** page that reads AvanT's measured `avant.fabric/v1` contract, shows CPU AI units, host AI memory, accelerator availability and explicit boundaries, and stores durable `feasible`/`rejected` planning decisions. Unsupported accelerator requests are rejected, never mapped to CPU.
+- **AI environments** — durable, named training configurations validated through AvanT, with `env create/list/show/validate/run/delete`, environment-linked jobs and measured execution reports in the CLI.
 - **Identity-first sign-in** — Microsoft Entra ID and Google Workspace through OIDC, short-lived JWT access tokens and rotating refresh tokens in an HttpOnly cookie.
 - **Fleet console** — start and stop GPU machines, track session cost and uptime, and show utilization only when the control plane reports measured telemetry. Demo mode keeps clearly labeled demo rings.
 - **Workload queue** — dispatch Unreal, training, build and render jobs, then filter, search, cancel or retry them.
@@ -70,7 +71,7 @@ The mobile layout is a first-class target: [overview on a 390 px viewport](docs/
 
 `core/` ships a native `zipcloud` CLI for automation and terminal workflows. It uses a real HTTP
 client (rustls), supports JSON output and documented exit codes, and covers health, providers,
-profiles, machines, jobs, usage and the AvanT compute fabric.
+profiles, machines, jobs, usage, the AvanT compute fabric and durable AI environments.
 
 ```bash
 cargo install --path core
@@ -81,11 +82,16 @@ zipcloud machines start --profile gpu-rtx4090
 zipcloud jobs submit --name train --kind training --profile gpu-rtx4090
 zipcloud compute capacity
 zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512
+zipcloud env create --name train-small --cpu-cores 2 --memory-mb 512
+zipcloud env run <environment-id> --name smoke-train
+zipcloud jobs get <job-id>
 zipcloud --json compute plans
 ```
 
-A rejected plan exits `6` and prints the measured reason; it is not mapped to CPU. See
-[docs/cli.md](docs/cli.md) for authentication, exit codes, JSON errors and shell completion.
+A rejected plan or environment exits `6` and prints the measured reason; it is not mapped to CPU.
+See [docs/cli.md](docs/cli.md) for authentication, exit codes, JSON errors and shell completion,
+and [docs/cli-evolution-2026-12-05.md](docs/cli-evolution-2026-12-05.md) for the audit and
+implemented-versus-planned capability matrix.
 
 ## Native client
 
@@ -107,12 +113,13 @@ See [clients/README.md](clients/README.md) for the Android SDK and JDK setup.
 
 The Compute page is backed by AvanT's measured contracts, not a mock catalogue:
 
-| Layer                     | What it does                                                                 | What it refuses to claim                           |
-| ------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
-| `avant fabric`            | Reports CPU AI units, host memory and zero-capacity accelerator/device pools | That a logical pool adds physical capacity         |
-| `avant plan`              | Evaluates CPU/RAM/GPU requests against a measured snapshot                   | That a feasible plan is a reservation              |
-| ZipCloud `ComputePlanner` | Persists `feasible`/`rejected` decisions with reasons                        | That unsupported workloads or accelerators can run |
-| Dashboard Compute page    | Shows capacity, adapters, boundaries and plan history                        | Fabricated capacity in demo mode                   |
+| Layer                         | What it does                                                                 | What it refuses to claim                           |
+| ----------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| `avant fabric`                | Reports CPU AI units, host memory and zero-capacity accelerator/device pools | That a logical pool adds physical capacity         |
+| `avant plan`                  | Evaluates CPU/RAM/GPU requests against a measured snapshot                   | That a feasible plan is a reservation              |
+| ZipCloud `ComputePlanner`     | Persists `feasible`/`rejected` decisions with reasons                        | That unsupported workloads or accelerators can run |
+| ZipCloud `EnvironmentService` | Persists named AI environments and links real training jobs                  | That a configured environment is a reservation     |
+| Dashboard Compute page        | Shows capacity, adapters, boundaries and plan history                        | Fabricated capacity in demo mode                   |
 
 Read [the AI-native architecture](docs/ai-native-architecture.md) and [free access and real costs](docs/free-access.md).
 

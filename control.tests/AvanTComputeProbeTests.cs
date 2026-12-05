@@ -114,7 +114,7 @@ public sealed class AvanTComputeProbeTests
         {
             var probe = CreateProbe(script);
             var plan = await probe.PlanAsync(
-                new AvanTPlanQuery(2, 512, 1, 1024),
+                new AvanTPlanQuery("cpu-matmul", "native-cli", 2, 512, 1, 1024),
                 CancellationToken.None);
 
             Assert.False(plan.Feasible);

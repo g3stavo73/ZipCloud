@@ -44,6 +44,7 @@ builder.Services.AddSingleton(serviceProvider =>
 builder.Services.AddHostedService<ProviderHealthMonitor>();
 builder.Services.AddSingleton<IAvanTComputeProbe, AvanTComputeProbe>();
 builder.Services.AddSingleton<ComputePlanner>();
+builder.Services.AddSingleton<EnvironmentService>();
 if (builder.Configuration.GetValue<bool>("ZIPCLOUD_JOB_EXECUTION"))
 {
     builder.Services.AddSingleton<IAvanTRunner, AvanTRunner>();
@@ -94,6 +95,27 @@ ComputeCapacityDto ToComputeCapacityDto(AvanTFabric fabric) =>
         fabric.Telemetry,
         fabric.Limitations);
 
+EnvironmentDto ToEnvironmentDto(AiEnvironment environment) =>
+    new(
+        environment.Id,
+        environment.Name,
+        environment.Workload,
+        environment.Framework,
+        environment.CpuCores,
+        environment.MemoryMb,
+        environment.AcceleratorUnits,
+        environment.GpuCount,
+        environment.VramMb,
+        environment.MatrixSize,
+        environment.Threads,
+        environment.Status,
+        environment.PlanId,
+        environment.Reasons,
+        environment.PlanJson,
+        environment.CreatedAt,
+        environment.UpdatedAt,
+        environment.ValidatedAt);
+
 AllocationDto ToDto(Allocation allocation) =>
     new(
         allocation.Id,
@@ -127,6 +149,7 @@ app.MapGet("/health", () => Results.Ok(new
     version = "0.5.0",
     providers = providerRegistry.Statuses,
     authRequired = true,
+    jobExecution = builder.Configuration.GetValue<bool>("ZIPCLOUD_JOB_EXECUTION"),
 }));
 
 var secured = app.MapGroup(string.Empty).RequireAuthorization();
@@ -165,6 +188,17 @@ secured.MapGet("/compute/contracts", () => Results.Ok(new
     {
         status = "unavailable",
         detail = "No accelerator backend is compiled in; requests are rejected rather than mapped to CPU.",
+    },
+    environments = new
+    {
+        status = "implemented",
+        schema = ComputeCatalog.EnvironmentSchema,
+        detail = "Durable AI environment configuration validated through avant.plan/v1 and executable through avant.execution/v1.",
+    },
+    distributed = new
+    {
+        status = "unavailable",
+        detail = "No multi-node transport, collectives or distributed scheduler is implemented.",
     },
 }));
 
@@ -215,6 +249,114 @@ secured.MapPost("/compute/plans", async (
         return Results.Json(
             new { error = error.Message, code = "avant.unavailable" },
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapGet("/environments", () =>
+    Results.Ok(store.ListEnvironments(tenantId).Select(ToEnvironmentDto)));
+
+secured.MapGet("/environments/{id}", (string id) =>
+{
+    var environment = store.GetEnvironment(id, tenantId);
+    return environment is null
+        ? Results.NotFound(new { error = $"unknown environment: {id}" })
+        : Results.Ok(ToEnvironmentDto(environment));
+});
+
+secured.MapPost("/environments", async (
+    EnvironmentRequest request,
+    EnvironmentService service,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var environment = await service.CreateAsync(tenantId, request, cancellationToken);
+        return Results.Created($"/environments/{environment.Id}", ToEnvironmentDto(environment));
+    }
+    catch (EnvironmentRequestException error)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+    catch (ComputeRequestException error)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+    catch (EnvironmentConflictException error)
+    {
+        return Results.Conflict(new { error = error.Message });
+    }
+    catch (AvanTProbeException error)
+    {
+        return Results.Json(
+            new { error = error.Message, code = "avant.unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapPost("/environments/{id}/validate", async (
+    string id,
+    EnvironmentService service,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var environment = await service.ValidateAsync(tenantId, id, cancellationToken);
+        return Results.Ok(ToEnvironmentDto(environment));
+    }
+    catch (EnvironmentNotFoundException error)
+    {
+        return Results.NotFound(new { error = error.Message });
+    }
+    catch (EnvironmentConflictException error)
+    {
+        return Results.Conflict(new { error = error.Message });
+    }
+    catch (AvanTProbeException error)
+    {
+        return Results.Json(
+            new { error = error.Message, code = "avant.unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapDelete("/environments/{id}", (string id, EnvironmentService service) =>
+{
+    try
+    {
+        service.Delete(tenantId, id);
+        return Results.NoContent();
+    }
+    catch (EnvironmentNotFoundException error)
+    {
+        return Results.NotFound(new { error = error.Message });
+    }
+    catch (EnvironmentConflictException error)
+    {
+        return Results.Conflict(new { error = error.Message });
+    }
+});
+
+secured.MapPost("/environments/{id}/jobs", (
+    string id,
+    EnvironmentRunRequest request,
+    EnvironmentService service) =>
+{
+    try
+    {
+        var job = service.QueueJob(tenantId, id, request);
+        return Results.Created($"/jobs/{job.Id}", job);
+    }
+    catch (EnvironmentNotFoundException error)
+    {
+        return Results.NotFound(new { error = error.Message });
+    }
+    catch (EnvironmentRequestException error)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+    catch (EnvironmentConflictException error)
+    {
+        return Results.Conflict(new { error = error.Message });
     }
 });
 
@@ -434,6 +576,14 @@ secured.MapPost("/machines/{id}/stop", (string id, CancellationToken cancellatio
 
 secured.MapGet("/jobs", () => Results.Ok(store.ListJobs(tenantId)));
 
+secured.MapGet("/jobs/{id}", (string id) =>
+{
+    var job = store.GetJob(id, tenantId);
+    return job is null
+        ? Results.NotFound(new { error = $"unknown job: {id}" })
+        : Results.Ok(job);
+});
+
 secured.MapPost("/jobs", (NewJobRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.Name))
@@ -443,6 +593,50 @@ secured.MapPost("/jobs", (NewJobRequest request) =>
     if (request.Kind is not ("unreal" or "training" or "build" or "render"))
     {
         return Results.BadRequest(new { error = $"unknown kind: {request.Kind}" });
+    }
+
+    if (!string.IsNullOrWhiteSpace(request.EnvironmentId))
+    {
+        if (!string.IsNullOrWhiteSpace(request.ProfileId)
+            || !string.IsNullOrWhiteSpace(request.AllocationId))
+        {
+            return Results.BadRequest(
+                new { error = "environmentId cannot be combined with profileId or allocationId" });
+        }
+        if (!string.Equals(request.Kind, "training", StringComparison.Ordinal))
+        {
+            return Results.BadRequest(
+                new { error = "environment jobs must use kind 'training'" });
+        }
+        var environment = store.GetEnvironment(request.EnvironmentId, tenantId);
+        if (environment is null)
+        {
+            return Results.NotFound(new { error = $"unknown environment: {request.EnvironmentId}" });
+        }
+        if (environment.Status != EnvironmentStatus.Configured)
+        {
+            return Results.Conflict(
+                new { error = $"environment {environment.Id} is {environment.Status}" });
+        }
+
+        var environmentJob = new Job(
+            $"job-{Guid.NewGuid():N}",
+            tenantId,
+            request.Name.Trim(),
+            request.Kind,
+            string.Empty,
+            null,
+            JobStatus.Queued,
+            0,
+            DateTimeOffset.UtcNow,
+            null,
+            null,
+            0,
+            null,
+            null,
+            environment.Id);
+        store.InsertJob(environmentJob);
+        return Results.Created($"/jobs/{environmentJob.Id}", environmentJob);
     }
 
     var profileId = request.ProfileId;

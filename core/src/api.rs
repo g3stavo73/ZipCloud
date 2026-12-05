@@ -132,6 +132,16 @@ impl Client {
         serde_json::from_value(value).map_err(|error| ApiError::Decode(error.to_string()))
     }
 
+    pub fn delete_empty(&self, path: &str) -> ApiResult<Value> {
+        let url = self.url(path);
+        let mut request = self.agent.delete(&url).header("Accept", "application/json");
+        if let Some(token) = &self.token {
+            request = request.header("Authorization", format!("Bearer {token}"));
+        }
+        let response = request.call().map_err(transport_error)?;
+        decode_response(response)
+    }
+
     fn post_value<B: Serialize>(&self, path: &str, body: Option<&B>) -> ApiResult<Value> {
         let url = self.url(path);
         let mut request = self
@@ -236,6 +246,8 @@ pub struct Health {
     pub providers: Vec<ProviderStatus>,
     #[serde(default)]
     pub auth_required: bool,
+    #[serde(default)]
+    pub job_execution: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -340,6 +352,46 @@ pub struct Job {
     pub last_error: Option<String>,
     #[serde(default)]
     pub result_json: Option<String>,
+    #[serde(default)]
+    pub environment_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Environment {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub workload: String,
+    #[serde(default)]
+    pub framework: String,
+    #[serde(default)]
+    pub cpu_cores: i64,
+    #[serde(default)]
+    pub memory_mb: i64,
+    #[serde(default)]
+    pub accelerator_units: i64,
+    #[serde(default)]
+    pub gpu_count: i64,
+    #[serde(default)]
+    pub vram_mb: i64,
+    #[serde(default)]
+    pub matrix_size: i64,
+    #[serde(default)]
+    pub threads: i64,
+    pub status: String,
+    #[serde(default)]
+    pub plan_id: String,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+    #[serde(default)]
+    pub plan_json: String,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub validated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -472,6 +524,10 @@ pub struct ComputeContracts {
     pub frameworks: Vec<ContractItem>,
     #[serde(default)]
     pub artificial_accelerators: Option<ContractItem>,
+    #[serde(default)]
+    pub environments: Option<ContractItem>,
+    #[serde(default)]
+    pub distributed: Option<ContractItem>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -516,7 +572,7 @@ pub struct User {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, error_from_response, ApiError};
+    use super::{encode, error_from_response, ApiError, Environment};
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
@@ -541,6 +597,57 @@ mod tests {
             error_from_response(503, r#"{"error":"AvanT missing"}"#),
             ApiError::Unavailable(message) if message == "AvanT missing"
         ));
+    }
+
+    #[test]
+    fn decodes_an_environment_contract() {
+        let environment: Environment = serde_json::from_str(
+            r#"{
+                "id":"env-1",
+                "name":"train-small",
+                "workload":"cpu-matmul",
+                "framework":"native-cli",
+                "cpuCores":2,
+                "memoryMb":512,
+                "acceleratorUnits":0,
+                "gpuCount":0,
+                "vramMb":0,
+                "matrixSize":128,
+                "threads":2,
+                "status":"configured",
+                "planId":"plan-1",
+                "reasons":["fits"],
+                "planJson":"{}",
+                "createdAt":"2026-12-05T00:00:00Z",
+                "updatedAt":"2026-12-05T00:00:00Z",
+                "validatedAt":"2026-12-05T00:00:00Z"
+            }"#,
+        )
+        .expect("environment");
+        assert_eq!(environment.id, "env-1");
+        assert_eq!(environment.status, "configured");
+        assert_eq!(environment.matrix_size, 128);
+        assert_eq!(environment.plan_id, "plan-1");
+    }
+
+    #[test]
+    fn deletes_a_resource() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let address = listener.local_addr().expect("address");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut request = [0_u8; 4096];
+            let read = stream.read(&mut request).expect("read");
+            let request = String::from_utf8_lossy(&request[..read]).to_string();
+            assert!(request.starts_with("DELETE /environments/env-1 "));
+            let response =
+                "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            stream.write_all(response.as_bytes()).expect("write");
+        });
+        let client = super::Client::new(&format!("http://{address}"), None, 5);
+        let value = client.delete_empty("/environments/env-1").expect("delete");
+        assert!(value.is_null());
+        server.join().expect("server");
     }
 
     #[test]
