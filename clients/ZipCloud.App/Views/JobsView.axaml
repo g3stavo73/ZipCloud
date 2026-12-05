@@ -1,0 +1,83 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ZipCloud.ConsoleApp.ViewModels"
+             xmlns:client="using:ZipCloud.Client"
+             x:Class="ZipCloud.ConsoleApp.Views.JobsView"
+             x:DataType="vm:JobsViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="8,6,8,18" Spacing="18">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="eyebrow" Text="WORKLOAD QUEUE" />
+        <TextBlock Classes="title" Text="Jobs" />
+        <TextBlock Classes="muted" Text="{Binding Status}" />
+        <TextBlock Foreground="{StaticResource DangerBrush}" FontSize="11" Text="{Binding Error}" />
+      </StackPanel>
+
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <TextBlock Classes="section" Text="Dispatch a job" />
+          <WrapPanel Orientation="Horizontal">
+            <StackPanel Width="260" Margin="0,0,12,12" Spacing="5">
+              <TextBlock Classes="faint" FontSize="10" Text="Job name" />
+              <TextBox Text="{Binding NewJobName, Mode=TwoWay}" Watermark="nightly-training" />
+            </StackPanel>
+            <StackPanel Width="260" Margin="0,0,12,12" Spacing="5">
+              <TextBlock Classes="faint" FontSize="10" Text="Kind" />
+              <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Kinds}"
+                        SelectedItem="{Binding SelectedKind, Mode=TwoWay}" />
+            </StackPanel>
+            <StackPanel Width="260" Margin="0,0,12,12" Spacing="5">
+              <TextBlock Classes="faint" FontSize="10" Text="Profile" />
+              <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Profiles}"
+                        SelectedItem="{Binding SelectedProfile, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="client:Profile">
+                    <TextBlock Text="{Binding Name}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+          </WrapPanel>
+          <Button Classes="primary"
+                  HorizontalAlignment="Left"
+                  Content="Dispatch job"
+                  Command="{Binding DispatchCommand}" />
+        </StackPanel>
+      </Border>
+
+      <ItemsControl ItemsSource="{Binding Jobs}">
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:JobCardViewModel">
+            <Border Classes="card" Margin="0,0,0,9">
+              <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2">
+                  <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding Name}" />
+                  <TextBlock Classes="faint" FontSize="10" Text="{Binding QueuedLabel}" />
+                </StackPanel>
+                <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="7">
+                  <Border Classes="raised" Padding="8,4">
+                    <TextBlock FontSize="10" Text="{Binding Kind}" />
+                  </Border>
+                  <Border Classes="raised" Padding="8,4">
+                    <TextBlock FontSize="10" Text="{Binding Status}" />
+                  </Border>
+                </StackPanel>
+                <Grid Grid.Row="1" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                  <ProgressBar Value="{Binding ProgressPercent}" Maximum="100" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Classes="muted" FontSize="11" Margin="10,0,0,0" Text="{Binding ProgressLabel}" />
+                </Grid>
+                <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                  <TextBlock FontSize="12" Text="{Binding CostLabel}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7">
+                    <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" />
+                    <Button Classes="ghost" Content="Retry" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                  </StackPanel>
+                </Grid>
+              </Grid>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

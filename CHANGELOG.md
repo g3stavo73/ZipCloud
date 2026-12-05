@@ -23,6 +23,7 @@ All notable changes to ZipCloud are recorded here. The format follows
 - Control-plane integration tests covering multiple allocations, stop semantics, job cancellation, API-key auth, JWT auth and refresh rotation.
 - Provider registry tests covering failover, unconfigured adapters, health failure and stop routing.
 - Dashboard support for allocation-based machine data, multiple machines per profile and provider health.
+- Shared Avalonia console with desktop and Android heads, typed API client and responsive 390 px layout.
 
 ### Changed
 

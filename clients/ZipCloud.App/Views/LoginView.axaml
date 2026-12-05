@@ -1,0 +1,72 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ZipCloud.ConsoleApp.ViewModels"
+             x:Class="ZipCloud.ConsoleApp.Views.LoginView"
+             x:DataType="vm:LoginViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <Grid Margin="18">
+      <Border Classes="card"
+              MaxWidth="480"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              Padding="28">
+        <StackPanel Spacing="16">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="eyebrow" Text="SECURE CONSOLE ACCESS" />
+            <TextBlock Classes="title" Text="Sign in to ZipCloud" />
+            <TextBlock Classes="muted"
+                       TextWrapping="Wrap"
+                       Text="Rent GPU capacity, dispatch jobs and watch spend from one control plane." />
+          </StackPanel>
+
+          <StackPanel Spacing="6">
+            <TextBlock Classes="faint" Text="Control plane URL" />
+            <TextBox Text="{Binding BaseUrl, Mode=TwoWay}"
+                     Watermark="http://localhost:5080" />
+          </StackPanel>
+
+          <Border Height="1" Background="{StaticResource BorderBrush}" />
+
+          <StackPanel Spacing="6">
+            <TextBlock Classes="faint" Text="Email" />
+            <TextBox Text="{Binding Email, Mode=TwoWay}" Watermark="you@company.com" />
+          </StackPanel>
+          <StackPanel Spacing="6">
+            <TextBlock Classes="faint" Text="Display name" />
+            <TextBox Text="{Binding Name, Mode=TwoWay}" Watermark="Operator" />
+          </StackPanel>
+
+          <Button Classes="primary"
+                  HorizontalAlignment="Stretch"
+                  Content="Continue with dev identity"
+                  Command="{Binding SignInCommand}"
+                  IsEnabled="{Binding IsNotBusy}" />
+
+          <TextBlock Classes="muted"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Text="{Binding ProvidersLabel}" />
+
+          <Border Height="1" Background="{StaticResource BorderBrush}" />
+
+          <StackPanel Spacing="8">
+            <TextBlock Classes="eyebrow" Text="OR USE A SERVICE API KEY" />
+            <TextBox Text="{Binding ApiKey, Mode=TwoWay}"
+                     PasswordChar="*"
+                     Watermark="X-API-Key value" />
+            <Button Classes="ghost"
+                    HorizontalAlignment="Stretch"
+                    Content="Validate API key"
+                    Command="{Binding ApiKeyCommand}"
+                    IsEnabled="{Binding IsNotBusy}" />
+          </StackPanel>
+
+          <TextBlock Classes="muted"
+                     FontSize="11"
+                     TextWrapping="Wrap"
+                     Text="{Binding Status}" />
+        </StackPanel>
+      </Border>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

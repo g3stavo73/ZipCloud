@@ -11,6 +11,8 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 [![License](https://img.shields.io/badge/license-MIT-2ee6f6?style=flat-square&labelColor=0b3478)](LICENSE)
 [![Angular](https://img.shields.io/badge/Angular-22-DD0031?style=flat-square&logo=angular&logoColor=white)](dashboard)
 [![React](https://img.shields.io/badge/React-19-087EA4?style=flat-square&logo=react&logoColor=white)](ui)
+[![Avalonia](https://img.shields.io/badge/Avalonia-11-8B44AC?style=flat-square)](clients)
+[![.NET](https://img.shields.io/badge/.NET-8-512BD4?style=flat-square&logo=dotnet&logoColor=white)](clients)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.12-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
 
 [Console tour](#console-tour) · [Quick start](#quick-start) · [Widgets](#reusable-widgets) · [Architecture](#architecture)
@@ -49,6 +51,22 @@ invoice endpoints remain demo-only.
 </p>
 
 The mobile layout is a first-class target: [overview on a 390 px viewport](docs/screenshots/overview-mobile.png).
+
+## Native client
+
+`clients/` contains a shared Avalonia 11 console for desktop and Android. It talks to the same
+control plane as the web console and adapts the layout down to a 390 px phone viewport.
+
+| Desktop                                       | Android                                        |
+| --------------------------------------------- | ---------------------------------------------- |
+| ![Native desktop client](docs/screenshots/native-desktop.png) | ![Native Android client](docs/screenshots/native-mobile.png) |
+
+```bash
+dotnet run --project clients/ZipCloud.Desktop/ZipCloud.Desktop.csproj
+dotnet build clients/ZipCloud.Mobile/ZipCloud.Mobile.csproj
+```
+
+See [clients/README.md](clients/README.md) for the Android SDK and JDK setup.
 
 ## Quick start
 
@@ -142,6 +160,7 @@ zipcloud/
 ├── core/        Rust CLI and future node agent
 ├── native/      C++ modules and Unreal Engine integration
 ├── control/     C# control plane API and Windows service
+├── clients/     Avalonia desktop and Android console
 ├── scripts/     Python provisioning, benchmarks and training helpers
 ├── infra/       Terraform, Docker and machine images
 └── docs/        Architecture notes and screenshots

@@ -1,0 +1,81 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ZipCloud.ConsoleApp.ViewModels"
+             xmlns:client="using:ZipCloud.Client"
+             x:Class="ZipCloud.ConsoleApp.Views.SettingsView"
+             x:DataType="vm:SettingsViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="8,6,8,18" Spacing="18">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="eyebrow" Text="WORKSPACE" />
+        <TextBlock Classes="title" Text="Settings" />
+        <TextBlock Classes="muted" Text="{Binding Status}" />
+        <TextBlock Foreground="{StaticResource DangerBrush}" FontSize="11" Text="{Binding Error}" />
+      </StackPanel>
+
+      <WrapPanel Orientation="Horizontal">
+        <Border Classes="card" Width="320" Margin="0,0,14,14">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="section" Text="Identity" />
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding UserName}" />
+              <TextBlock Classes="muted" FontSize="11" Text="{Binding UserEmail}" />
+              <TextBlock Classes="faint" FontSize="10" Text="{Binding TenantId, StringFormat='Tenant · {0}'}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Classes="card" Width="320" Margin="0,0,14,14">
+          <StackPanel Spacing="10">
+            <TextBlock Classes="section" Text="Control plane" />
+            <StackPanel Spacing="3">
+              <TextBlock Classes="faint" FontSize="10" Text="Endpoint" />
+              <TextBlock FontSize="12" Text="{Binding BaseUrl}" />
+              <TextBlock Classes="faint" FontSize="10" Text="{Binding ServerVersion, StringFormat='Server version · {0}'}" />
+              <TextBlock Classes="faint" FontSize="10" Text="{Binding AppVersion, StringFormat='Client version · {0}'}" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </WrapPanel>
+
+      <Border Classes="card">
+        <StackPanel Spacing="12">
+          <WrapPanel Orientation="Horizontal" ItemSpacing="10">
+            <TextBlock Classes="section" Text="Compute providers" VerticalAlignment="Center" />
+            <Button Classes="ghost" Content="Refresh health" Command="{Binding RefreshCommand}" />
+          </WrapPanel>
+          <ItemsControl ItemsSource="{Binding Providers}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="client:ProviderStatus">
+                <Border Classes="raised" Margin="0,0,0,7">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Grid.Row="0" Grid.Column="0" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}" />
+                    <Border Grid.Row="0" Grid.Column="1" Classes="raised" Padding="8,3">
+                      <TextBlock FontSize="10" Text="{Binding StateLabel}" />
+                    </Border>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                               Classes="muted" FontSize="10" Margin="0,5,0,0"
+                               Text="{Binding Detail}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBlock Classes="faint"
+                     FontSize="10"
+                     TextWrapping="Wrap"
+                     Text="If a provider loses an instance, the control plane reprovisions the allocation on the next healthy provider and records the move." />
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="3">
+            <TextBlock Classes="section" Text="Session" />
+            <TextBlock Classes="muted" FontSize="11" Text="Signing out revokes this device session." />
+          </StackPanel>
+          <Button Grid.Column="1" Classes="danger" Content="Sign out" Command="{Binding SignOutCommand}" />
+        </Grid>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

@@ -1,0 +1,15 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ZipCloud.ConsoleApp.ViewModels"
+             xmlns:views="using:ZipCloud.ConsoleApp.Views"
+             x:Class="ZipCloud.ConsoleApp.Views.MainView"
+             x:DataType="vm:MainViewModel">
+  <Grid Background="{StaticResource BgBrush}">
+    <Panel IsVisible="{Binding IsSignedOut}">
+      <views:LoginView DataContext="{Binding Login}" />
+    </Panel>
+    <Panel IsVisible="{Binding IsAuthenticated}">
+      <views:ShellView DataContext="{Binding Shell}" />
+    </Panel>
+  </Grid>
+</UserControl>

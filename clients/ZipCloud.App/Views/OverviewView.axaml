@@ -1,0 +1,111 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:ZipCloud.ConsoleApp.ViewModels"
+             xmlns:client="using:ZipCloud.Client"
+             x:Class="ZipCloud.ConsoleApp.Views.OverviewView"
+             x:DataType="vm:OverviewViewModel">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="8,6,8,18" Spacing="18">
+      <StackPanel Spacing="3">
+        <TextBlock Classes="eyebrow" Text="CONSOLE OVERVIEW" />
+        <TextBlock Classes="title" Text="Your heavy cloud at a glance" />
+        <TextBlock Classes="muted" Text="{Binding Status}" />
+      </StackPanel>
+
+      <WrapPanel x:Name="StatsPanel" Orientation="Horizontal">
+        <Border Classes="card" Padding="14" Margin="0,0,12,12">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" FontSize="11" Text="ACTIVE MACHINES" />
+            <TextBlock FontSize="34" FontWeight="SemiBold" Text="{Binding ActiveMachines}" />
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="provisioned in this tenant" />
+          </StackPanel>
+        </Border>
+        <Border Classes="card" Padding="14" Margin="0,0,12,12">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" FontSize="11" Text="GPU HOURS TODAY" />
+            <TextBlock FontSize="34" FontWeight="SemiBold" Text="{Binding GpuHoursToday}" />
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="across active allocations" />
+          </StackPanel>
+        </Border>
+        <Border Classes="card" Padding="14" Margin="0,0,12,12">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" FontSize="11" Text="SPEND TODAY" />
+            <TextBlock FontSize="34" FontWeight="SemiBold" Text="{Binding SpendToday, StringFormat='${0:0.00}'}" />
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="estimated from hourly rates" />
+          </StackPanel>
+        </Border>
+        <Border Classes="card" Padding="14" Margin="0,0,12,12">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="faint" FontSize="11" Text="JOBS RUNNING" />
+            <TextBlock FontSize="34" FontWeight="SemiBold" Text="{Binding JobsRunning}" />
+            <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="training, build and render" />
+          </StackPanel>
+        </Border>
+      </WrapPanel>
+
+      <Border Classes="card">
+        <StackPanel Spacing="14">
+          <WrapPanel Orientation="Horizontal" ItemSpacing="10">
+            <TextBlock Classes="section" Text="Fourteen-day usage" />
+            <TextBlock Classes="faint" FontSize="11" VerticalAlignment="Center" Text="{Binding UsageSummary}" />
+          </WrapPanel>
+          <Grid Height="124" MaxWidth="900" HorizontalAlignment="Center">
+            <ItemsControl ItemsSource="{Binding Usage}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <UniformGrid Columns="14" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:UsageBarViewModel">
+                  <Grid Height="112" Margin="1,0" ToolTip.Tip="{Binding Caption}">
+                    <Border Width="14"
+                            Height="{Binding Height}"
+                            VerticalAlignment="Bottom"
+                            HorizontalAlignment="Center"
+                            Background="{StaticResource AccentBrush}"
+                            CornerRadius="4" />
+                    <TextBlock Classes="faint"
+                               FontSize="8"
+                               VerticalAlignment="Bottom"
+                               HorizontalAlignment="Center"
+                               Text="{Binding Day}" />
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="card">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="section" Text="Recent jobs" />
+          <ItemsControl ItemsSource="{Binding RecentJobs}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="client:Job">
+                <Border Classes="raised" Margin="0,0,0,7">
+                  <Grid ColumnDefinitions="2*,*,Auto" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="0" Spacing="1">
+                      <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Name}" />
+                      <TextBlock Classes="faint" FontSize="10" Text="{Binding Kind}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1"
+                               Classes="muted"
+                               FontSize="11"
+                               VerticalAlignment="Center"
+                               Text="{Binding Status}" />
+                    <TextBlock Grid.Column="2"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               Text="{Binding Cost, StringFormat='${0:0.00}'}" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
