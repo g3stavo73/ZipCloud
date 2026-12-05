@@ -20,6 +20,9 @@ All notable changes to ZipCloud are recorded here. The format follows
 - AvanT plan requests now carry `--workload` and `--framework`; AvanT rejects unsupported values
   and reports `selected_backend`.
 - `docs/cli-evolution-2026-12-05.md` with the audit, capability matrix and next gates.
+- Monochrome ASCII cloud-and-zipper mark at the interactive entry point, after a successful
+  `scripts/install-cli.sh` install, and through `zipcloud --logo`. JSON and piped output never
+  receive the mark.
 
 ### Changed
 
@@ -28,8 +31,8 @@ All notable changes to ZipCloud are recorded here. The format follows
 - `compute capacity` accepts the `compute resources` alias.
 - Control-plane health reports whether the opt-in job executor is enabled.
 - Environment jobs cost `$0.00` in the coordination layer; physical host cost is not metered.
-- `zipcloud` text output uses titled sections, underlined tables, dimmed labels and explicit empty
-  states. Status colors remain terminal-only and are disabled by `--no-color` or `NO_COLOR`.
+- `zipcloud` text output is monochrome: plain titles, aligned tables, separator lines and explicit
+  empty states. `--no-color` and `NO_COLOR` remain accepted for compatibility.
 - `zipcloud` restores the default `SIGPIPE` behavior so commands piped into `head` exit cleanly
   instead of panicking.
 

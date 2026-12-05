@@ -7,6 +7,15 @@ AI compute environments.
 ## Install
 
 ```bash
+./scripts/install-cli.sh
+zipcloud --help
+```
+
+The installer wrapper is monochrome, stops before branding if `cargo install`
+fails, and prints the ASCII mark only when stdout is a terminal. Direct install
+is also supported:
+
+```bash
 cargo install --path core
 zipcloud --help
 ```
@@ -39,6 +48,33 @@ the raw token from JSON output. Use
 `zipcloud auth logout` to call the control plane and remove the saved token. In production, use
 OIDC in the web console and pass a short-lived JWT through `ZIPCLOUD_TOKEN`; do not share token
 files between users.
+
+## Terminal identity
+
+The CLI renders the official cloud-and-zipper mark in plain ASCII. The cloud
+outline, horizontal zipper teeth, right-hand slider (`[##]`) and diagonal pull
+tab remain distinct. The standard mark is 12 lines by 46 columns; the compact
+mark is 8 lines by 24 columns and is selected automatically for narrow terminals.
+
+```text
+              .--.
+            .'    '.
+          .'  .--.  '.
+         /   /    \   \
+        /   /      \   \
+       /___/________\___\___________
+          |=|=|=|=|=|=|=|=|=|=|    [##]
+          |=|=|=|=|=|=|=|=|=|=|    [##] \
+           - - - - - - - - - -     [##]  \
+         .'                              \ \
+        /                                 \__\
+       /___________________________________\
+```
+
+The mark is printed by `zipcloud` with no command on an interactive terminal and
+by `zipcloud --logo`; it is not repeated for subcommands. It is plain ASCII, has
+no ANSI escapes or Unicode drawing characters, and works with `NO_COLOR=1`.
+`zipcloud --json` and piped or automated invocations do not receive the mark.
 
 ## Commands
 
@@ -147,10 +183,9 @@ alias `compute resources`.
 
 ## Output
 
-Text mode uses a cyan title, bold section headings, aligned tables with underlined headers and
-status colors when stdout is a terminal. Empty collections print a clear empty state instead of
-an empty table. Disable color with `--no-color` or `NO_COLOR=1`; JSON output never contains ANSI
-color.
+Text mode is monochrome. It uses plain titles, aligned tables, separator lines and explicit empty
+states; it never emits ANSI color or terminal-graphics sequences. `--no-color` and `NO_COLOR`
+remain accepted for compatibility. JSON output never contains ANSI color.
 
 ## JSON and automation
 
@@ -189,14 +224,14 @@ Error shape:
 
 ## Configuration
 
-| Variable           | Purpose                                   |
-| ------------------ | ----------------------------------------- |
-| `ZIPCLOUD_API`     | Control-plane base URL.                   |
-| `ZIPCLOUD_TOKEN`   | Bearer token.                             |
-| `ZIPCLOUD_TIMEOUT` | Request timeout in seconds; default `15`. |
-| `NO_COLOR`         | Disable ANSI color.                       |
+| Variable           | Purpose                                           |
+| ------------------ | ------------------------------------------------- |
+| `ZIPCLOUD_API`     | Control-plane base URL.                           |
+| `ZIPCLOUD_TOKEN`   | Bearer token.                                     |
+| `ZIPCLOUD_TIMEOUT` | Request timeout in seconds; default `15`.         |
+| `NO_COLOR`         | Accepted for compatibility; output is monochrome. |
 
-Global flags: `--api`, `--token`, `--timeout`, `--json`, `--no-color`.
+Global flags: `--api`, `--token`, `--timeout`, `--json`, `--no-color`, `--logo`.
 
 ## Completion
 

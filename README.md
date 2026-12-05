@@ -71,12 +71,15 @@ The mobile layout is a first-class target: [overview on a 390 px viewport](docs/
 
 `core/` ships a native `zipcloud` CLI for automation and terminal workflows. It uses a real HTTP
 client (rustls), supports JSON output and documented exit codes, and covers health, providers,
-profiles, machines, jobs, usage, the AvanT compute fabric and durable AI environments.
+profiles, machines, jobs, usage, the AvanT compute fabric and durable AI environments. The CLI
+and installer are monochrome. The official cloud-and-zipper mark is rendered as plain ASCII at
+the interactive entry point and after a successful install, never in JSON or piped output.
 
 ```bash
-cargo install --path core
+./scripts/install-cli.sh
 
 zipcloud status
+zipcloud --logo
 zipcloud auth dev-login --email operator@example.com --save
 zipcloud machines start --profile gpu-rtx4090
 zipcloud jobs submit --name train --kind training --profile gpu-rtx4090

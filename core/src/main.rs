@@ -1,5 +1,6 @@
 mod api;
 mod commands;
+mod logo;
 mod output;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
@@ -11,12 +12,13 @@ const DEFAULT_API: &str = "http://localhost:5080";
 #[command(
     name = "zipcloud",
     version,
+    color = clap::ColorChoice::Never,
     about = "ZipCloud AI compute cloud CLI",
     long_about = "A professional command-line client for the ZipCloud control plane.\n\n\
                   The CLI reads measured AvanT fabric capacity, plans logical AI compute,\n\
                   and manages machines and jobs. It never invents accelerator capacity:\n\
                   rejected plans are reported as rejected.",
-    after_help = "Examples:\n  zipcloud status\n  zipcloud profiles\n  zipcloud machines start --profile gpu-rtx4090\n  zipcloud jobs submit --name train --kind training --profile gpu-rtx4090\n  zipcloud env create --name train-small --cpu-cores 2 --memory-mb 512\n  zipcloud env run <environment-id> --name smoke-train\n  zipcloud jobs get <job-id>\n  zipcloud compute capacity\n  zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512\n  zipcloud --json compute capacity\n\nEnvironment:\n  ZIPCLOUD_API      Control-plane base URL (default http://localhost:5080)\n  ZIPCLOUD_TOKEN    Bearer token for protected endpoints\n  NO_COLOR          Disable ANSI color\n\nExit codes:\n  0 success, 1 API/runtime error, 2 usage, 3 auth, 4 connection/timeout,\n  5 not found, 6 conflict or rejected plan, 7 unavailable."
+    after_help = "Examples:\n  zipcloud status\n  zipcloud profiles\n  zipcloud machines start --profile gpu-rtx4090\n  zipcloud jobs submit --name train --kind training --profile gpu-rtx4090\n  zipcloud env create --name train-small --cpu-cores 2 --memory-mb 512\n  zipcloud env run <environment-id> --name smoke-train\n  zipcloud jobs get <job-id>\n  zipcloud compute capacity\n  zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512\n  zipcloud --json compute capacity\n  zipcloud --logo\n\nEnvironment:\n  ZIPCLOUD_API      Control-plane base URL (default http://localhost:5080)\n  ZIPCLOUD_TOKEN    Bearer token for protected endpoints\n  NO_COLOR          Accepted for compatibility; output is monochrome\n\nExit codes:\n  0 success, 1 API/runtime error, 2 usage, 3 auth, 4 connection/timeout,\n  5 not found, 6 conflict or rejected plan, 7 unavailable."
 )]
 pub struct Cli {
     /// Control-plane base URL.
@@ -47,7 +49,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// Disable ANSI color.
+    /// Accepted for compatibility; output is monochrome.
     #[arg(long, global = true)]
     pub no_color: bool,
 
@@ -345,6 +347,18 @@ fn reset_sigpipe() {}
 
 fn main() {
     reset_sigpipe();
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 1 {
+        logo::print_logo_if_terminal(false);
+        let mut command = Cli::command();
+        let _ = command.print_long_help();
+        println!();
+        return;
+    }
+    if args.len() == 2 && args[1] == "--logo" {
+        logo::print_logo();
+        return;
+    }
     let cli = Cli::parse();
     if let Commands::Completions { shell } = &cli.command {
         let mut command = Cli::command();

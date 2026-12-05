@@ -2,6 +2,8 @@
 
 The mark is a cyan cloud split by a zipper: cloud infrastructure opened up, measured and under control.
 
+<img src="zipcloud-logo.svg" alt="ZipCloud reference mark" width="160" height="160" />
+
 ## Files
 
 | File                                       | Use                                             |
@@ -22,3 +24,26 @@ The mark is a cyan cloud split by a zipper: cloud infrastructure opened up, meas
 
 Use the logo on navy or near-black backgrounds. Keep clear space around it equal to the height of the
 zipper slider, and do not stretch, recolor or crop the mark.
+
+## Terminal mark
+
+The `zipcloud` CLI renders the same identity in monochrome ASCII. It keeps the
+cloud outline, horizontal zipper teeth, right-hand slider and diagonal pull tab.
+The standard mark is 12 lines by 46 columns; the compact mark is 8 lines by 24
+columns. The terminal mark uses no ANSI color, Unicode drawing characters or
+terminal graphics, so it remains recognizable with `NO_COLOR=1`.
+
+```text
+              .--.
+            .'    '.
+          .'  .--.  '.
+         /   /    \   \
+        /   /      \   \
+       /___/________\___\___________
+          |=|=|=|=|=|=|=|=|=|=|    [##]
+          |=|=|=|=|=|=|=|=|=|=|    [##] \
+           - - - - - - - - - -     [##]  \
+         .'                              \ \
+        /                                 \__\
+       /___________________________________\
+```

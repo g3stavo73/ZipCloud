@@ -6,7 +6,13 @@ reports provider health and usage, and reads the measured AvanT compute fabric.
 ```bash
 cargo build --release
 ./target/release/zipcloud --help
+./target/release/zipcloud --logo
 ```
+
+The CLI is monochrome and renders the ZipCloud cloud-and-zipper mark in plain
+ASCII at the interactive entry point. The mark is never added to JSON output or
+piped execution. The standard form is 12 lines; narrow terminals receive an
+8-line compact form.
 
 Quick start against a local control plane:
 

@@ -1,20 +1,14 @@
 use crate::api::ApiError;
 use serde::Serialize;
 use serde_json::json;
-use std::io::IsTerminal;
 
 pub struct Output {
     pub json: bool,
-    color: bool,
 }
 
 impl Output {
-    pub fn new(json: bool, no_color: bool) -> Self {
-        let color = !json
-            && !no_color
-            && std::env::var_os("NO_COLOR").is_none()
-            && std::io::stdout().is_terminal();
-        Self { json, color }
+    pub fn new(json: bool, _no_color: bool) -> Self {
+        Self { json }
     }
 
     pub fn print_json<T: Serialize>(&self, value: &T) {
@@ -32,13 +26,13 @@ impl Output {
 
     pub fn title(&self, text: &str) {
         if !self.json {
-            println!("{}", self.paint("1;36", text));
+            println!("{text}");
         }
     }
 
     pub fn section(&self, text: &str) {
         if !self.json {
-            println!("\n{}", self.paint("1", text));
+            println!("\n{text}");
         }
     }
 
@@ -48,7 +42,7 @@ impl Output {
         }
         let width = pairs.iter().map(|(key, _)| key.len()).max().unwrap_or(0);
         for (key, value) in pairs {
-            println!("{}  {value}", self.paint("2", &format!("{key:<width$}")));
+            println!("{key:<width$}  {value}");
         }
     }
 
@@ -57,7 +51,7 @@ impl Output {
             return;
         }
         if rows.is_empty() {
-            println!("{}", self.paint("2", "(none)"));
+            println!("(none)");
             return;
         }
         let mut widths: Vec<usize> = headers.iter().map(|header| header.len()).collect();
@@ -69,10 +63,7 @@ impl Output {
             }
         }
         print_row(
-            headers
-                .iter()
-                .map(|header| self.paint("1", header))
-                .collect(),
+            headers.iter().map(|header| (*header).to_string()).collect(),
             &widths,
         );
         let separator = widths
@@ -80,7 +71,7 @@ impl Output {
             .map(|width| "-".repeat(*width))
             .collect::<Vec<_>>()
             .join("  ");
-        println!("{}", self.paint("2", &separator));
+        println!("{separator}");
         for row in rows {
             print_row(row.clone(), &widths);
         }
@@ -99,54 +90,30 @@ impl Output {
             );
             return;
         }
-        eprintln!("{} {error}", self.paint("1;31", "error:"));
+        eprintln!("error: {error}");
         if matches!(error, ApiError::Auth { .. }) {
             eprintln!(
-                "{}",
-                self.paint(
-                    "2",
-                    "hint: pass --token, set ZIPCLOUD_TOKEN, or run 'zipcloud auth dev-login --email you@example.com --save'."
-                )
+                "hint: pass --token, set ZIPCLOUD_TOKEN, or run 'zipcloud auth dev-login --email you@example.com --save'."
             );
         }
         if matches!(error, ApiError::Transport(_)) {
-            eprintln!(
-                "{}",
-                self.paint(
-                    "2",
-                    "hint: check --api or ZIPCLOUD_API and that the control plane is running."
-                )
-            );
+            eprintln!("hint: check --api or ZIPCLOUD_API and that the control plane is running.");
         }
     }
 
     pub fn status(&self, status: &str) -> String {
-        let color = match status {
-            "ok" | "running" | "available" | "feasible" | "completed" | "configured" => "32",
-            "starting" | "stopping" | "queued" | "provisioning" => "33",
-            "failed" | "unavailable" | "rejected" | "cancelled" | "lost" => "31",
-            _ => "0",
-        };
-        self.paint(color, status)
+        status.to_string()
     }
 
     pub fn success(&self, text: &str) {
         if !self.json {
-            println!("{}", self.paint("32", text));
+            println!("{text}");
         }
     }
 
     pub fn warning(&self, text: &str) {
         if !self.json {
-            eprintln!("{} {text}", self.paint("1;33", "warning:"));
-        }
-    }
-
-    fn paint(&self, code: &str, text: &str) -> String {
-        if self.color && code != "0" {
-            format!("\x1b[{code}m{text}\x1b[0m")
-        } else {
-            text.to_string()
+            eprintln!("warning: {text}");
         }
     }
 }
