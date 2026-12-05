@@ -1,0 +1,201 @@
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">Costs</span>
+      <h2>Billing</h2>
+      <p class="lede">
+        Every machine is billed by the minute. Watch the meter, set a budget, and export the
+        numbers.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button class="btn" type="button" (click)="exportUsage()">
+        <app-icon name="download" />
+        Export usage CSV
+      </button>
+    </div>
+  </header>
+
+  <div class="stat-grid">
+    <app-stat-card
+      label="Month to date"
+      [value]="money(api.monthSpend())"
+      [meta]="monthLabel() + ' · includes live usage'"
+      icon="card"
+      tone="accent"
+    />
+    <app-stat-card
+      label="Projected month"
+      [value]="money(api.projectedMonth())"
+      meta="at the current burn rate"
+      icon="activity"
+      tone="blue"
+    />
+    <app-stat-card
+      label="Budget remaining"
+      [value]="money(api.budgetRemaining())"
+      [meta]="api.budgetUsed().toFixed(0) + '% of ' + money(api.monthlyBudget()) + ' used'"
+      icon="gauge"
+      tone="purple"
+    />
+    <app-stat-card
+      label="Average per day"
+      [value]="money(api.averagePerDay())"
+      meta="month to date"
+      icon="clock"
+      tone="accent"
+    />
+  </div>
+
+  <div class="billing-grid">
+    <article class="card">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Daily spend</h3>
+          <p>Compute cost per day · last {{ api.spendSeries().length }} days</p>
+        </div>
+        <span class="tag tag--muted">USD</span>
+      </div>
+      <div class="card__body">
+        <div class="bar-chart" role="img" aria-label="Daily compute spend for the last 14 days">
+          @for (value of api.spendSeries(); track $index) {
+            <div class="bar-col" [class.bar-col--today]="$index === api.spendSeries().length - 1">
+              <div
+                class="bar"
+                [style.height.px]="barHeight(value)"
+                [attr.title]="api.spendLabels()[$index] + ': ' + money(value)"
+              ></div>
+              <span class="bar-col__label">{{ api.spendLabels()[$index] }}</span>
+            </div>
+          }
+        </div>
+        <div class="chart-legend">
+          <span class="legend-key"><span class="legend-dot"></span> GPU compute</span>
+          <span class="legend-key"
+            ><span class="legend-dot legend-dot--blue"></span> Today (live)</span
+          >
+        </div>
+      </div>
+    </article>
+
+    <div class="settings-stack">
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Monthly budget</h3>
+            <p>{{ monthLabel() }}</p>
+          </div>
+          <a class="link" routerLink="/settings">
+            Edit
+            <app-icon name="chevron-right" />
+          </a>
+        </div>
+        <div class="card__body budget">
+          <div class="budget__head">
+            <strong>{{ money(api.monthSpend()) }}</strong>
+            <span>of {{ money(api.monthlyBudget()) }}</span>
+          </div>
+          <div class="progress">
+            <div class="progress__fill" [style.width.%]="api.budgetUsed()"></div>
+          </div>
+          <div class="progress-meta">
+            <span>{{ api.budgetUsed().toFixed(0) }}% used</span>
+            <span>{{ money(api.budgetRemaining()) }} left</span>
+          </div>
+          <p class="hint">
+            Machines stop counting against the budget the moment they are released.
+          </p>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Workload mix</h3>
+            <p>Tracked job cost this month</p>
+          </div>
+        </div>
+        <div class="card__body breakdown">
+          @for (row of breakdown(); track row.kind) {
+            <div class="breakdown__row">
+              <div class="breakdown__top">
+                <span><app-icon [name]="row.icon" [size]="13" /> {{ row.label }}</span>
+                <strong>{{ money(row.cost) }}</strong>
+              </div>
+              <div class="progress progress--blue">
+                <div class="progress__fill" [style.width.%]="row.percent"></div>
+              </div>
+            </div>
+          } @empty {
+            <p class="hint">No billable jobs yet. Dispatch a job to see the mix.</p>
+          }
+        </div>
+      </article>
+    </div>
+  </div>
+
+  <section class="card card--flush">
+    <div class="card__head">
+      <div class="card__title">
+        <h3>Invoices</h3>
+        <p>Provider invoices are mirrored here once billing is connected</p>
+      </div>
+      <span class="tag tag--muted">Demo history</span>
+    </div>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Invoice</th>
+            <th class="hide-sm">Period</th>
+            <th class="right">Amount</th>
+            <th>Status</th>
+            <th class="right">Download</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (invoice of invoices; track invoice.id) {
+            <tr>
+              <td>
+                <div class="cell-main">
+                  <span class="cell-icon"><app-icon name="card" /></span>
+                  <span class="cell-text">
+                    <strong>{{ invoice.id }}</strong>
+                    <span>{{ invoice.period }}</span>
+                  </span>
+                </div>
+              </td>
+              <td class="hide-sm mono">{{ invoice.period }}</td>
+              <td class="right mono">{{ money(invoice.amount) }}</td>
+              <td>
+                <app-status-pill
+                  [status]="invoice.status === 'Paid' ? 'completed' : 'queued'"
+                  [label]="invoice.status"
+                />
+              </td>
+              <td class="right">
+                <button
+                  class="icon-btn"
+                  type="button"
+                  title="Download invoice"
+                  [attr.aria-label]="'Download invoice ' + invoice.id"
+                  (click)="downloadInvoice(invoice)"
+                >
+                  <app-icon name="download" [size]="14" />
+                </button>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="notice notice--info">
+    <app-icon name="shield" />
+    <span>
+      <strong>Billing is per minute.</strong> You only pay while a machine is running. Provider
+      costs and egress are passed through at cost on the next invoice.
+    </span>
+  </div>
+</section>

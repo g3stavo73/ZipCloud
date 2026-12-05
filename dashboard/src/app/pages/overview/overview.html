@@ -1,0 +1,309 @@
+@let machine = primaryMachine();
+@let profile = primaryProfile();
+
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">Console overview</span>
+      <h2>{{ greeting() }}</h2>
+      <p class="lede">
+        Your heavy cloud at a glance — machines, jobs and live spend, without the noise.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn--primary" type="button" (click)="startFirstAvailable()">
+        <app-icon name="bolt" />
+        Start a machine
+      </button>
+      <a class="btn" routerLink="/jobs">
+        <app-icon name="plus" />
+        Dispatch job
+      </a>
+    </div>
+  </header>
+
+  @if (api.mode() === 'demo') {
+    <div class="notice">
+      <app-icon name="alert" />
+      <span>
+        <strong>Demo data.</strong> The control plane is not connected yet. Start the C# API and
+        point the console at it in <a routerLink="/settings">Settings</a>.
+      </span>
+    </div>
+  }
+
+  <div class="stat-grid">
+    <app-stat-card
+      label="Active machines"
+      [value]="api.activeMachines() + ' / ' + api.machines().length"
+      [meta]="api.runningMachines().length + ' running · fleet capacity'"
+      icon="server"
+      tone="accent"
+    />
+    <app-stat-card
+      label="GPU hours · today"
+      [value]="number(api.todayHours(), 1)"
+      unit="h"
+      meta="across every machine"
+      icon="clock"
+      tone="blue"
+    />
+    <app-stat-card
+      label="Spend · today"
+      [value]="money(api.todaySpend())"
+      meta="live meter · updates each second"
+      icon="card"
+      tone="purple"
+      delta="live"
+      deltaTone="up"
+    />
+    <app-stat-card
+      label="Jobs running"
+      [value]="api.runningJobs().length + ''"
+      [meta]="api.queuedJobs().length + ' queued · ' + api.activeJobs().length + ' active'"
+      icon="layers"
+      tone="accent"
+    />
+  </div>
+
+  <div class="overview-grid">
+    @if (machine) {
+      <article class="card machine-live">
+        <div class="machine-live__top">
+          <div class="machine-name">
+            <span class="eyebrow">Active machine</span>
+            <strong>{{ machine.name }}</strong>
+            <span
+              >{{ profile?.name ?? machine.profileId }} · {{ machine.region }} ·
+              {{ machine.cpu }}</span
+            >
+          </div>
+          <app-status-pill [status]="machine.status" />
+        </div>
+
+        <div class="machine-specs">
+          <span class="chip"><app-icon name="chip" /> {{ machine.gpu }}</span>
+          <span class="chip"><app-icon name="database" /> {{ machine.ramGb }} GB RAM</span>
+          <span class="chip"><app-icon name="server" /> {{ machine.storageGb }} GB NVMe</span>
+          <span class="chip"><app-icon name="globe" /> {{ machine.region }}</span>
+        </div>
+
+        <div class="ring-row">
+          <div class="ring-cell">
+            <zipcloud-usage-ring
+              [attr.value]="machine.utilization.gpu"
+              caption="GPU"
+              label="GPU utilization"
+              size="88"
+              stroke="7"
+            ></zipcloud-usage-ring>
+            <span>GPU</span>
+          </div>
+          <div class="ring-cell">
+            <zipcloud-usage-ring
+              [attr.value]="machine.utilization.cpu"
+              caption="CPU"
+              label="CPU utilization"
+              size="88"
+              stroke="7"
+              accent="var(--blue)"
+            ></zipcloud-usage-ring>
+            <span>CPU</span>
+          </div>
+          <div class="ring-cell">
+            <zipcloud-usage-ring
+              [attr.value]="machine.utilization.ram"
+              caption="RAM"
+              label="Memory utilization"
+              size="88"
+              stroke="7"
+              accent="var(--purple)"
+            ></zipcloud-usage-ring>
+            <span>Memory</span>
+          </div>
+        </div>
+
+        <div class="machine-live__foot">
+          <div class="live-cost">
+            <span class="live-cost__label"><span class="live-dot"></span> Session cost</span>
+            <span class="live-cost__value">
+              {{ preciseMoney(api.machineCost(machine)) }}
+              <span
+                >· {{ uptime(machine.startedAt, api.now()) }} uptime ·
+                {{ money(machine.hourlyRate) }}/hr</span
+              >
+            </span>
+          </div>
+          <div class="page-actions">
+            @if (machine.status === 'running' || machine.status === 'starting') {
+              <button class="btn btn--danger btn--sm" type="button" (click)="stop(machine.id)">
+                <app-icon name="stop" />
+                Stop
+              </button>
+            } @else if (machine.status === 'stopping') {
+              <button class="btn btn--sm" type="button" disabled>Stopping…</button>
+            } @else {
+              <button
+                class="btn btn--primary btn--sm"
+                type="button"
+                (click)="start(machine.profileId)"
+              >
+                <app-icon name="play" />
+                Start
+              </button>
+            }
+            <a class="btn btn--sm" routerLink="/machines">
+              Manage
+              <app-icon name="chevron-right" />
+            </a>
+          </div>
+        </div>
+      </article>
+    } @else {
+      <article class="card">
+        <div class="empty">
+          <span class="empty__icon"><app-icon name="server" /></span>
+          <h4>No machines yet</h4>
+          <p>Start a GPU profile to run Unreal, training jobs or large builds.</p>
+          <button class="btn btn--primary btn--sm" type="button" (click)="startFirstAvailable()">
+            Start a machine
+          </button>
+        </div>
+      </article>
+    }
+
+    <article class="card">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Spend</h3>
+          <p>Daily compute cost · last {{ api.spendLabels().length }} days</p>
+        </div>
+        <a class="link" routerLink="/billing">
+          Billing
+          <app-icon name="chevron-right" />
+        </a>
+      </div>
+      <div class="chart-card__body">
+        <div class="chart-total">
+          <strong>{{ money(spendTotal()) }}</strong>
+          <span>total · avg {{ money(spendTotal() / 14) }} / day</span>
+        </div>
+        <zipcloud-sparkline
+          [attr.points]="sparklinePoints()"
+          [attr.labels]="sparklineLabels()"
+          [attr.height]="152"
+          accent="var(--accent)"
+          prefix="$"
+          decimals="2"
+          aria-label="Daily spend over the last 14 days"
+        ></zipcloud-sparkline>
+        <div class="chart-legend">
+          <span class="legend-key"><span class="legend-dot"></span> GPU compute</span>
+          <span>Budget {{ money(api.monthlyBudget()) }} / month</span>
+        </div>
+      </div>
+    </article>
+  </div>
+
+  <div class="lower-grid">
+    <article class="card card--flush recent-jobs">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Recent jobs</h3>
+          <p>Latest work across the fleet</p>
+        </div>
+        <a class="link" routerLink="/jobs">
+          All jobs
+          <app-icon name="chevron-right" />
+        </a>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Job</th>
+              <th>Status</th>
+              <th class="hide-sm">Progress</th>
+              <th class="hide-sm">Duration</th>
+              <th class="right">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (job of recentJobs(); track job.id) {
+              <tr>
+                <td>
+                  <div class="cell-main">
+                    <span class="cell-icon"><app-icon [name]="kindMeta[job.kind].icon" /></span>
+                    <span class="cell-text">
+                      <strong>{{ job.name }}</strong>
+                      <span>{{ kindMeta[job.kind].label }} · {{ job.id }}</span>
+                    </span>
+                  </div>
+                </td>
+                <td><app-status-pill [status]="job.status" /></td>
+                <td class="hide-sm">
+                  @if (job.status === 'running') {
+                    <div class="progress progress--blue">
+                      <div class="progress__fill" [style.width.%]="job.progress"></div>
+                    </div>
+                    <div class="progress-meta">
+                      <span>{{ job.progress.toFixed(0) }}%</span>
+                      <span>{{ relative(job.startedAt, api.now()) }}</span>
+                    </div>
+                  } @else {
+                    <span class="cell-sub">{{ job.progress }}%</span>
+                  }
+                </td>
+                <td class="hide-sm mono">{{ duration(api.jobDuration(job)) }}</td>
+                <td class="right mono">{{ money(api.jobCost(job)) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Quick actions</h3>
+          <p>Common console tasks</p>
+        </div>
+      </div>
+      <div class="card__body quick-actions">
+        <button class="quick-action" type="button" (click)="startRecommended()">
+          <span class="quick-action__icon"><app-icon name="bolt" /></span>
+          <span class="quick-action__text">
+            <strong>Start RTX 4090</strong>
+            <span>$0.69/hr · 24 GB VRAM · eu-west-1</span>
+          </span>
+          <app-icon name="arrow-up-right" />
+        </button>
+        <a class="quick-action" routerLink="/jobs">
+          <span class="quick-action__icon quick-action__icon--blue"><app-icon name="plus" /></span>
+          <span class="quick-action__text">
+            <strong>Dispatch a job</strong>
+            <span>Queue Unreal, training or builds</span>
+          </span>
+          <app-icon name="chevron-right" />
+        </a>
+        <a class="quick-action" routerLink="/machines">
+          <span class="quick-action__icon quick-action__icon--purple"
+            ><app-icon name="server"
+          /></span>
+          <span class="quick-action__text">
+            <strong>Manage fleet</strong>
+            <span
+              >{{ api.machines().length }} machines ·
+              {{ api.runningMachines().length }} running</span
+            >
+          </span>
+          <app-icon name="chevron-right" />
+        </a>
+        <p class="quick-note">
+          Machines are released automatically after 15 minutes idle to stop the hourly meter.
+        </p>
+      </div>
+    </article>
+  </div>
+</section>

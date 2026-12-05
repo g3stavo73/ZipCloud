@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ZipCloud UI — widget preview</title>
+    <link rel="stylesheet" href="/src/demo/demo.css" />
+  </head>
+  <body>
+    <main class="demo">
+      <header>
+        <p class="eyebrow">@zipcloud/ui</p>
+        <h1>Reusable widgets for the ZipCloud console</h1>
+        <p class="lede">
+          React components compiled to framework-agnostic custom elements. The
+          Angular dashboard loads the same bundle you see here.
+        </p>
+      </header>
+
+      <section class="grid">
+        <article class="card">
+          <div class="card__head">
+            <h2>Daily spend</h2>
+            <span class="pill">Last 14 days</span>
+          </div>
+          <div id="spend"></div>
+        </article>
+        <article class="card">
+          <div class="card__head">
+            <h2>GPU utilization</h2>
+            <span class="pill live">Live</span>
+          </div>
+          <div class="rings">
+            <div id="ring-gpu"></div>
+            <div id="ring-cpu"></div>
+          </div>
+        </article>
+      </section>
+
+      <section class="card">
+        <div class="card__head">
+          <h2>CPU hours</h2>
+          <span class="pill">Weekly</span>
+        </div>
+        <div id="hours"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/demo/main.tsx"></script>
+  </body>
+</html>

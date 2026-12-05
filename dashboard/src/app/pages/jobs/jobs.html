@@ -1,0 +1,242 @@
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">Workloads</span>
+      <h2>Jobs</h2>
+      <p class="lede">
+        Queue Unreal builds, renders and training runs. ZipCloud places each job on the first
+        available machine for its profile.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn--primary" type="button" (click)="openModal()">
+        <app-icon name="plus" />
+        Dispatch job
+      </button>
+    </div>
+  </header>
+
+  <div class="stat-grid">
+    <app-stat-card
+      label="Running now"
+      [value]="api.runningJobs().length + ''"
+      meta="using a live machine"
+      icon="play"
+      tone="accent"
+    />
+    <app-stat-card
+      label="Queued"
+      [value]="api.queuedJobs().length + ''"
+      meta="waiting for capacity"
+      icon="clock"
+      tone="blue"
+    />
+    <app-stat-card
+      label="Completed · 24h"
+      [value]="completedToday() + ''"
+      meta="finished successfully"
+      icon="check"
+      tone="accent"
+    />
+    <app-stat-card
+      label="Job spend"
+      [value]="money(jobSpend())"
+      meta="tracked across all jobs"
+      icon="card"
+      tone="purple"
+    />
+  </div>
+
+  <section class="card card--flush">
+    <div class="toolbar">
+      <div class="tabs" role="tablist" aria-label="Filter jobs">
+        @for (item of filters; track item.id) {
+          <button
+            class="tab"
+            type="button"
+            role="tab"
+            [class.is-active]="filter() === item.id"
+            [attr.aria-selected]="filter() === item.id"
+            (click)="filter.set(item.id)"
+          >
+            {{ item.label }}
+            <span class="tab__count">{{ counts()[item.id] }}</span>
+          </button>
+        }
+      </div>
+      <label class="search-field">
+        <app-icon name="search" />
+        <input
+          type="search"
+          placeholder="Search jobs or IDs…"
+          [value]="search()"
+          (input)="onSearch($event)"
+          aria-label="Search jobs"
+        />
+      </label>
+    </div>
+
+    @if (filteredJobs().length) {
+      <div class="table-wrap">
+        <table class="data-table jobs-table">
+          <thead>
+            <tr>
+              <th>Job</th>
+              <th>Status</th>
+              <th class="hide-sm">Profile</th>
+              <th>Progress</th>
+              <th class="hide-sm">Duration</th>
+              <th class="right">Cost</th>
+              <th class="right">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (job of filteredJobs(); track job.id) {
+              <tr>
+                <td>
+                  <div class="cell-main">
+                    <span class="cell-icon"><app-icon [name]="kindMeta[job.kind].icon" /></span>
+                    <span class="cell-text">
+                      <strong>{{ job.name }}</strong>
+                      <span
+                        >{{ kindMeta[job.kind].label }} · {{ job.id }} · queued
+                        {{ relative(job.queuedAt, api.now()) }}</span
+                      >
+                    </span>
+                  </div>
+                </td>
+                <td><app-status-pill [status]="job.status" /></td>
+                <td class="hide-sm mono">{{ job.profileId }}</td>
+                <td>
+                  @if (job.status === 'running') {
+                    <div class="progress progress--blue">
+                      <div class="progress__fill" [style.width.%]="job.progress"></div>
+                    </div>
+                    <div class="progress-meta">
+                      <span>{{ job.progress.toFixed(0) }}%</span>
+                      <span>{{ relative(job.startedAt, api.now()) }}</span>
+                    </div>
+                  } @else if (job.status === 'completed') {
+                    <span class="cell-sub">100% · done</span>
+                  } @else if (job.status === 'failed') {
+                    <span class="cell-sub">{{ job.progress }}% · failed</span>
+                  } @else if (job.status === 'cancelled') {
+                    <span class="cell-sub">cancelled</span>
+                  } @else {
+                    <span class="cell-sub">waiting for a machine</span>
+                  }
+                </td>
+                <td class="hide-sm mono">
+                  {{ job.startedAt ? duration(api.jobDuration(job)) : '—' }}
+                </td>
+                <td class="right mono">{{ money(api.jobCost(job)) }}</td>
+                <td class="right">
+                  <div class="row-actions">
+                    @if (job.status === 'running' || job.status === 'queued') {
+                      <button
+                        class="icon-btn"
+                        type="button"
+                        title="Cancel job"
+                        [attr.aria-label]="'Cancel ' + job.name"
+                        (click)="cancel(job)"
+                      >
+                        <app-icon name="stop" [size]="14" />
+                      </button>
+                    } @else if (job.status === 'failed' || job.status === 'cancelled') {
+                      <button
+                        class="icon-btn"
+                        type="button"
+                        title="Retry job"
+                        [attr.aria-label]="'Retry ' + job.name"
+                        (click)="retry(job)"
+                      >
+                        <app-icon name="refresh" [size]="14" />
+                      </button>
+                    } @else {
+                      <span class="cell-sub">—</span>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="empty">
+        <span class="empty__icon"><app-icon name="layers" /></span>
+        <h4>No jobs match this view</h4>
+        <p>Try a different status filter or clear the search to see every job in the workspace.</p>
+        <button class="btn btn--sm" type="button" (click)="clearFilters()">Clear filters</button>
+      </div>
+    }
+  </section>
+</section>
+
+<app-modal
+  [open]="modalOpen()"
+  title="Dispatch a job"
+  description="Queue work for the next available machine."
+  (close)="modalOpen.set(false)"
+>
+  <div class="field">
+    <label for="job-name">Job name</label>
+    <input
+      id="job-name"
+      class="input"
+      type="text"
+      placeholder="e.g. Unreal shader compile"
+      [ngModel]="draft().name"
+      (ngModelChange)="updateName($event)"
+      autocomplete="off"
+    />
+  </div>
+
+  <div class="field-row">
+    <div class="field">
+      <label for="job-kind">Workload</label>
+      <select
+        id="job-kind"
+        class="select"
+        [ngModel]="draft().kind"
+        (ngModelChange)="updateKind($event)"
+      >
+        @for (kind of kinds; track kind.id) {
+          <option [value]="kind.id">{{ kind.label }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
+      <label for="job-profile">Machine profile</label>
+      <select
+        id="job-profile"
+        class="select"
+        [ngModel]="draft().profileId"
+        (ngModelChange)="updateProfile($event)"
+      >
+        @for (profile of api.profiles; track profile.id) {
+          <option [value]="profile.id">
+            {{ profile.name }} · {{ money(profile.hourlyRate) }}/hr
+          </option>
+        }
+      </select>
+    </div>
+  </div>
+
+  <p class="hint">
+    Jobs run on the first available machine in the selected profile. You can cancel a job while it
+    is queued or running.
+  </p>
+
+  <button modalFooter class="btn" type="button" (click)="modalOpen.set(false)">Cancel</button>
+  <button
+    modalFooter
+    class="btn btn--primary"
+    type="button"
+    [disabled]="!draft().name.trim()"
+    (click)="submit()"
+  >
+    <app-icon name="play" />
+    Queue job
+  </button>
+</app-modal>

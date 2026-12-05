@@ -7,3 +7,11 @@ __pycache__/
 .env
 *.log
 .terraform/
+
+node_modules/
+dist/
+.angular/
+coverage/
+*.tsbuildinfo
+
+.openhands/

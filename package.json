@@ -1,0 +1,36 @@
+{
+  "name": "zipcloud",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ZipCloud \u2014 heavy cloud for Unreal Engine, AI training and large builds.",
+  "license": "MIT",
+  "workspaces": [
+    "dashboard",
+    "ui"
+  ],
+  "scripts": {
+    "dev": "npm run build -w @zipcloud/ui && npm run start -w @zipcloud/dashboard",
+    "build": "npm run build -w @zipcloud/ui && npm run build -w @zipcloud/dashboard",
+    "test": "npm run test -w @zipcloud/ui && npm run test -w @zipcloud/dashboard",
+    "typecheck": "npm run typecheck -w @zipcloud/ui && npm run typecheck -w @zipcloud/dashboard",
+    "format": "prettier --write \"**/*.{ts,tsx,html,css,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,html,css,json,md,yml,yaml}\"",
+    "ui:build": "npm run build -w @zipcloud/ui"
+  },
+  "devDependencies": {
+    "prettier": "^3.8.1"
+  },
+  "engines": {
+    "node": ">=22.12",
+    "npm": ">=10"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/g3stavo73/ZipCloud.git"
+  },
+  "homepage": "https://github.com/g3stavo73/ZipCloud#readme",
+  "bugs": {
+    "url": "https://github.com/g3stavo73/ZipCloud/issues"
+  },
+  "packageManager": "npm@12.2.2"
+}

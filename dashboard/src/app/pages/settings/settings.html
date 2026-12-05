@@ -1,0 +1,248 @@
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">Workspace</span>
+      <h2>Settings</h2>
+      <p class="lede">Connect the console, tune the look, and keep the spend meter honest.</p>
+    </div>
+  </header>
+
+  <div class="settings-grid">
+    <div class="settings-stack">
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Control plane</h3>
+            <p>Where machine and job requests are sent</p>
+          </div>
+          <app-status-pill
+            [status]="
+              api.status() === 'live'
+                ? 'running'
+                : api.status() === 'connecting'
+                  ? 'queued'
+                  : 'idle'
+            "
+            [label]="
+              api.status() === 'live'
+                ? 'Connected'
+                : api.status() === 'connecting'
+                  ? 'Connecting'
+                  : 'Demo'
+            "
+          />
+        </div>
+        <div class="card__body">
+          <div class="field">
+            <label for="endpoint">API base URL</label>
+            <input
+              id="endpoint"
+              class="input"
+              type="text"
+              spellcheck="false"
+              placeholder="/api"
+              [ngModel]="endpoint()"
+              (ngModelChange)="endpoint.set($event)"
+            />
+            <span class="hint">
+              Use <code>/api</code> with the Angular dev proxy, or a full URL such as
+              <code>http://localhost:5080</code>.
+            </span>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Pin demo mode</strong>
+              <span>Keep simulated data even when the control plane is reachable.</span>
+            </div>
+            <button
+              class="switch"
+              type="button"
+              role="switch"
+              aria-label="Pin demo mode"
+              [class.is-on]="api.forceDemo()"
+              [attr.aria-checked]="api.forceDemo()"
+              (click)="toggleDemo()"
+            ></button>
+          </div>
+
+          <div class="settings-actions">
+            <button
+              class="btn btn--primary"
+              type="button"
+              [disabled]="testing()"
+              (click)="saveEndpoint()"
+            >
+              <app-icon name="refresh" />
+              {{ testing() ? 'Testing…' : 'Save & test' }}
+            </button>
+            <button class="btn" type="button" [disabled]="testing()" (click)="testConnection()">
+              Test only
+            </button>
+          </div>
+
+          @if (testResult(); as result) {
+            <div class="test-result" [class.test-result--ok]="result.ok">
+              <app-icon [name]="result.ok ? 'check' : 'alert'" [size]="15" />
+              <span>{{ result.message }}</span>
+            </div>
+          }
+
+          @if (api.lastError()) {
+            <p class="hint">{{ api.lastError() }}</p>
+          }
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Appearance</h3>
+            <p>Theme preferences for this browser</p>
+          </div>
+        </div>
+        <div class="card__body">
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Theme</strong>
+              <span>Dark, light, or follow the operating system.</span>
+            </div>
+            <div class="segmented" role="group" aria-label="Theme">
+              @for (mode of themes; track mode.id) {
+                <button
+                  type="button"
+                  [class.is-active]="theme.mode() === mode.id"
+                  [attr.aria-pressed]="theme.mode() === mode.id"
+                  (click)="setTheme(mode.id)"
+                >
+                  {{ mode.label }}
+                </button>
+              }
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Reduced motion</strong>
+              <span>Animations are disabled automatically when the OS asks for it.</span>
+            </div>
+            <span class="tag tag--muted">Automatic</span>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Monthly budget</h3>
+            <p>Drives the projection and the budget meter</p>
+          </div>
+        </div>
+        <div class="card__body">
+          <div class="field">
+            <label for="budget">Budget in USD</label>
+            <input
+              id="budget"
+              class="input"
+              type="number"
+              min="1"
+              step="10"
+              [ngModel]="budget()"
+              (ngModelChange)="budget.set(+$event)"
+            />
+            <span class="hint">Current budget: ${{ api.monthlyBudget() }} per month.</span>
+          </div>
+          <div class="settings-actions">
+            <button class="btn btn--sm" type="button" (click)="saveBudget()">
+              <app-icon name="check" />
+              Save budget
+            </button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div class="settings-stack">
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Data</h3>
+            <p>Demo state and exports</p>
+          </div>
+        </div>
+        <div class="card__body">
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Export workspace</strong>
+              <span>Download machines, jobs, usage and settings as JSON.</span>
+            </div>
+            <button class="btn btn--sm" type="button" (click)="exportSnapshot()">
+              <app-icon name="download" />
+              Export
+            </button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-row__text">
+              <strong>Reset demo data</strong>
+              <span>Restore the original demo fleet and job history.</span>
+            </div>
+            <button class="btn btn--sm" type="button" (click)="resetDemo()">
+              <app-icon name="refresh" />
+              Reset
+            </button>
+          </div>
+          <p class="hint">
+            Demo machines and jobs live in memory. They reset when you reload, or when you press
+            reset.
+          </p>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>About</h3>
+            <p>Build and stack</p>
+          </div>
+        </div>
+        <div class="card__body">
+          <div class="about-list">
+            @for (item of about; track item.label) {
+              <div>
+                <span>{{ item.label }}</span>
+                <strong>{{ item.value }}</strong>
+              </div>
+            }
+          </div>
+          <div class="about-links">
+            <a
+              class="link"
+              href="https://github.com/g3stavo73/ZipCloud"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Repository
+              <app-icon name="external" [size]="12" />
+            </a>
+            <a
+              class="link"
+              href="https://github.com/g3stavo73/ZipCloud/blob/main/docs/architecture.md"
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              Architecture
+              <app-icon name="external" [size]="12" />
+            </a>
+          </div>
+        </div>
+      </article>
+
+      <div class="notice notice--info">
+        <app-icon name="shield" />
+        <span>
+          <strong>Secrets stay server-side.</strong> Provider keys belong in the control plane
+          environment, never in this browser.
+        </span>
+      </div>
+    </div>
+  </div>
+</section>

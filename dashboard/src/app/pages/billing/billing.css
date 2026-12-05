@@ -1,0 +1,12 @@
+.bar-chart {
+  height: 290px;
+  margin-top: 4px;
+}
+
+.billing-grid {
+  align-items: start;
+}
+
+.breakdown .progress {
+  height: 5px;
+}

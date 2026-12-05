@@ -1,0 +1,88 @@
+import { provideHttpClient } from '@angular/common/http';
+import { TestBed } from '@angular/core/testing';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZipCloudApi } from './zipcloud-api.service';
+
+describe('ZipCloudApi demo mode', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem('zipcloud.forceDemo', 'true');
+    vi.useFakeTimers();
+    TestBed.configureTestingModule({ providers: [provideHttpClient()] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('seeds a demo fleet, jobs and usage', () => {
+    const api = TestBed.inject(ZipCloudApi);
+
+    expect(api.mode()).toBe('demo');
+    expect(api.machines().length).toBe(2);
+    expect(api.jobs().length).toBeGreaterThan(5);
+    expect(api.usage().length).toBe(14);
+    expect(api.todaySpend()).toBeGreaterThan(0);
+    expect(api.budgetUsed()).toBeGreaterThan(0);
+  });
+
+  it('starts a machine and moves it to running', async () => {
+    const api = TestBed.inject(ZipCloudApi);
+    const before = api.machines().length;
+
+    await api.startMachine('gpu-a100-80');
+    expect(api.machines().length).toBe(before + 1);
+    expect(api.machines().at(-1)?.status).toBe('starting');
+
+    vi.advanceTimersByTime(2_500);
+    expect(api.machines().at(-1)?.status).toBe('running');
+    expect(api.machines().at(-1)?.startedAt).toBeTruthy();
+  });
+
+  it('stops a running machine and clears its uptime', async () => {
+    const api = TestBed.inject(ZipCloudApi);
+
+    await api.stopMachine('m-4090-01');
+    expect(api.machines().find((machine) => machine.id === 'm-4090-01')?.status).toBe('stopping');
+
+    vi.advanceTimersByTime(1_700);
+    const machine = api.machines().find((item) => item.id === 'm-4090-01');
+    expect(machine?.status).toBe('idle');
+    expect(machine?.startedAt).toBeUndefined();
+  });
+
+  it('queues, cancels and retries a job', () => {
+    const api = TestBed.inject(ZipCloudApi);
+    const before = api.jobs().length;
+
+    expect(
+      api.dispatchJob({ name: 'Shader warmup', kind: 'unreal', profileId: 'gpu-rtx3090' }),
+    ).toBe(true);
+    expect(api.jobs().length).toBe(before + 1);
+    const job = api.jobs()[0];
+    expect(job.status).toBe('queued');
+
+    api.cancelJob(job.id);
+    expect(api.jobs().find((item) => item.id === job.id)?.status).toBe('cancelled');
+
+    api.retryJob(job.id);
+    expect(api.jobs().find((item) => item.id === job.id)?.status).toBe('queued');
+  });
+
+  it('rejects an empty job name', () => {
+    const api = TestBed.inject(ZipCloudApi);
+    expect(api.dispatchJob({ name: '   ', kind: 'build', profileId: 'cpu-build' })).toBe(false);
+  });
+
+  it('persists the monthly budget and API base', () => {
+    const api = TestBed.inject(ZipCloudApi);
+
+    api.setBudget(240);
+    api.setApiBase('http://localhost:5080');
+
+    expect(api.monthlyBudget()).toBe(240);
+    expect(localStorage.getItem('zipcloud.budget')).toBe('240');
+    expect(localStorage.getItem('zipcloud.apiBase')).toBe('http://localhost:5080');
+  });
+});

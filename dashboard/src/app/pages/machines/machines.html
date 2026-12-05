@@ -1,0 +1,186 @@
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">Fleet</span>
+      <h2>Machines on demand</h2>
+      <p class="lede">
+        Rent a GPU only while you need it. Pick a profile, start it, and the hourly meter runs until
+        you stop it.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn--primary" type="button" (click)="startFirstAvailable()">
+        <app-icon name="bolt" />
+        Start a machine
+      </button>
+    </div>
+  </header>
+
+  @if (api.mode() === 'demo') {
+    <div class="notice">
+      <app-icon name="alert" />
+      <span>
+        <strong>Demo data.</strong> Start and stop actions are simulated locally. Connect the
+        control plane in <a routerLink="/settings">Settings</a> to rent real machines.
+      </span>
+    </div>
+  }
+
+  <div class="card fleet-bar">
+    <div class="fleet-metric">
+      <span>Running</span>
+      <strong>{{ runningCount() }}</strong>
+      <small>of {{ api.machines().length }} machines</small>
+    </div>
+    <div class="fleet-metric">
+      <span>Idle capacity</span>
+      <strong>{{ idleCount() }}</strong>
+      <small>ready to start</small>
+    </div>
+    <div class="fleet-metric">
+      <span>Hourly burn</span>
+      <strong>{{ money(hourlyBurn()) }}</strong>
+      <small>while machines are running</small>
+    </div>
+    <div class="fleet-metric">
+      <span>VRAM online</span>
+      <strong>{{ vramOnline() }} <em>GB</em></strong>
+      <small>across the fleet</small>
+    </div>
+  </div>
+
+  <section class="section">
+    <div class="section__head">
+      <div>
+        <h3>Machine profiles</h3>
+        <p>Fixed specs, hourly pricing, no long-term commitment.</p>
+      </div>
+      <span class="tag tag--muted">{{ profiles.length }} profiles</span>
+    </div>
+
+    <div class="profile-grid">
+      @for (profile of profiles; track profile.id) {
+        <article class="card profile-card">
+          <div class="profile-card__top">
+            <div class="profile-card__name">
+              <strong>{{ profile.name }}</strong>
+              <span>{{ profile.tagline }}</span>
+            </div>
+            <div class="profile-card__price">
+              <strong>{{ money(profile.hourlyRate) }}</strong>
+              <span>/ hour</span>
+            </div>
+          </div>
+
+          <div class="machine-specs">
+            @if (profile.badge) {
+              <span class="tag">{{ profile.badge }}</span>
+            }
+            <span class="tag tag--muted">{{ profile.region }}</span>
+          </div>
+
+          <div class="spec-grid">
+            <span class="spec"><app-icon name="chip" /> {{ profile.gpu }}</span>
+            <span class="spec"><app-icon name="database" /> {{ profile.ramGb }} GB RAM</span>
+            @if (profile.vramGb > 0) {
+              <span class="spec"><app-icon name="gauge" /> {{ profile.vramGb }} GB VRAM</span>
+            } @else {
+              <span class="spec"><app-icon name="cpu" /> {{ profile.cpu }}</span>
+            }
+            <span class="spec"><app-icon name="server" /> {{ profile.storageGb }} GB NVMe</span>
+            <span class="spec"><app-icon name="globe" /> {{ profile.region }}</span>
+            <span class="spec"><app-icon name="clock" /> Billed per minute</span>
+          </div>
+
+          <div class="profile-card__foot">
+            @if (isProfileActive(profile.id)) {
+              <span class="pill pill--running"><span class="pill__dot"></span>Active</span>
+            } @else {
+              <span class="status-line"
+                ><span class="pill__dot" style="background: var(--success)"></span>Available
+                now</span
+              >
+            }
+            <button
+              class="btn btn--sm"
+              [class.btn--primary]="!isProfileActive(profile.id)"
+              type="button"
+              [disabled]="isProfileActive(profile.id)"
+              (click)="start(profile.id)"
+            >
+              <app-icon [name]="isProfileActive(profile.id) ? 'check' : 'play'" />
+              {{ isProfileActive(profile.id) ? 'Running' : 'Start' }}
+            </button>
+          </div>
+        </article>
+      }
+    </div>
+  </section>
+
+  <section class="card card--flush">
+    <div class="card__head">
+      <div class="card__title">
+        <h3>Fleet</h3>
+        <p>Every machine you have started in this workspace</p>
+      </div>
+      <span class="tag tag--muted">{{ api.machines().length }} total</span>
+    </div>
+    <div class="table-wrap fleet-table">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Machine</th>
+            <th>Status</th>
+            <th class="hide-sm">Region</th>
+            <th class="hide-sm">Uptime</th>
+            <th class="right">Session cost</th>
+            <th class="right">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (machine of api.machines(); track machine.id) {
+            <tr>
+              <td>
+                <div class="cell-main">
+                  <span class="cell-icon"><app-icon name="server" /></span>
+                  <span class="cell-text">
+                    <strong>{{ machine.name }}</strong>
+                    <span
+                      >{{ machine.gpu }} · {{ machine.ramGb }} GB RAM ·
+                      {{ machine.storageGb }} GB</span
+                    >
+                  </span>
+                </div>
+              </td>
+              <td><app-status-pill [status]="machine.status" /></td>
+              <td class="hide-sm mono">{{ machine.region }}</td>
+              <td class="hide-sm mono">{{ uptime(machine.startedAt, api.now()) }}</td>
+              <td class="right mono">{{ preciseMoney(api.machineCost(machine)) }}</td>
+              <td class="right">
+                <div class="row-actions">
+                  @if (machine.status === 'running' || machine.status === 'starting') {
+                    <button
+                      class="btn btn--danger btn--sm"
+                      type="button"
+                      (click)="stop(machine.id)"
+                    >
+                      <app-icon name="stop" />
+                      Stop
+                    </button>
+                  } @else if (machine.status === 'stopping') {
+                    <span class="cell-sub">Releasing…</span>
+                  } @else {
+                    <button class="btn btn--sm" type="button" (click)="start(machine.profileId)">
+                      <app-icon name="play" />
+                      Start
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+</section>
