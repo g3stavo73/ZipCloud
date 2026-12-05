@@ -3,7 +3,7 @@
 
 :root {
   color-scheme: dark;
-  --zc-accent: #b8f04a;
+  --zc-accent: #2ee6f6;
   --zc-text: #e8eef6;
   --zc-muted: #8a99ad;
   --zc-border: rgba(255, 255, 255, 0.1);
@@ -21,7 +21,7 @@ body {
   background:
     radial-gradient(
       60% 50% at 15% 0%,
-      rgba(184, 240, 74, 0.09),
+      rgba(46, 230, 246, 0.1),
       transparent 70%
     ),
     radial-gradient(
@@ -29,7 +29,7 @@ body {
       rgba(122, 162, 255, 0.1),
       transparent 70%
     ),
-    #070a0e;
+    #050a14;
   color: var(--zc-text);
   font-family: "Inter Variable", system-ui, sans-serif;
 }
@@ -107,8 +107,8 @@ h1 {
 
 .pill.live {
   color: var(--zc-accent);
-  border-color: rgba(184, 240, 74, 0.35);
-  background: rgba(184, 240, 74, 0.1);
+  border-color: rgba(46, 230, 246, 0.4);
+  background: rgba(46, 230, 246, 0.1);
 }
 
 .rings {

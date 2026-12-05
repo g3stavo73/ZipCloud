@@ -1,12 +1,14 @@
 <div align="center">
 
+<img src="docs/brand/zipcloud-logo.svg" alt="ZipCloud logo" width="112" height="112" />
+
 # ZipCloud
 
 **Heavy cloud for Unreal Engine, AI training and large builds.**
 
 Rent GPU machines by the minute, watch the meter, and keep the fleet under control.
 
-[![License](https://img.shields.io/badge/license-MIT-84cc16?style=flat-square)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-2ee6f6?style=flat-square&labelColor=0b3478)](LICENSE)
 [![Angular](https://img.shields.io/badge/Angular-22-DD0031?style=flat-square&logo=angular&logoColor=white)](dashboard)
 [![React](https://img.shields.io/badge/React-19-087EA4?style=flat-square&logo=react&logoColor=white)](ui)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.12-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
@@ -162,7 +164,7 @@ ZipCloudApi  ──HTTP──▶  C# control plane  ──▶  providers
 - **C++** handles native Unreal and GPU work.
 - **Python** provisions machines, benchmarks and assists training.
 
-More detail: [docs/architecture.md](docs/architecture.md).
+More detail: [docs/architecture.md](docs/architecture.md). Brand assets and palette: [docs/brand](docs/brand).
 
 ## Status
 

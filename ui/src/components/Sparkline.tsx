@@ -50,7 +50,7 @@ export function Sparkline({
   points,
   labels = [],
   height = 132,
-  accent = "var(--zc-accent, #b8f04a)",
+  accent = "var(--zc-accent, #2ee6f6)",
   formatValue,
   prefix = "",
   suffix = "",

@@ -87,7 +87,7 @@ class SparklineElement extends WidgetElement {
       points: readJson<number[]>(this, "points", []),
       labels: readJson<string[]>(this, "labels", []),
       height: readNumber(this, "height", 132),
-      accent: readText(this, "accent", "var(--zc-accent, #b8f04a)"),
+      accent: readText(this, "accent", "var(--zc-accent, #2ee6f6)"),
       prefix: readText(this, "prefix", ""),
       suffix: readText(this, "suffix", ""),
       decimals: readNumber(this, "decimals", 0),
@@ -114,7 +114,7 @@ class UsageRingElement extends WidgetElement {
       caption: readText(this, "caption", ""),
       size: readNumber(this, "size", 96),
       stroke: readNumber(this, "stroke", 8),
-      accent: readText(this, "accent", "var(--zc-accent, #b8f04a)"),
+      accent: readText(this, "accent", "var(--zc-accent, #2ee6f6)"),
     };
     this.root?.render(<UsageRing {...props} />);
   }

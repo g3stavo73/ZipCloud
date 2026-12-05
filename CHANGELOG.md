@@ -16,4 +16,5 @@ All notable changes to ZipCloud are recorded here. The format follows
   `POST /machines/stop` integration.
 - `@zipcloud/ui` React widgets: ESM build, standalone IIFE custom elements and TypeScript declarations.
 - Responsive dark and light themes, toast notifications, CSV and JSON exports.
+- Cyan cloud/zipper logo, favicon and matching navy/cyan brand palette.
 - Root README with screenshots, package READMEs, architecture notes, CI and repository metadata.

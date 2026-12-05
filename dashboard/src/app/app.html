@@ -1,7 +1,7 @@
 <div class="shell" [class.shell--nav-open]="navOpen()">
   <aside class="sidebar" aria-label="Sidebar">
     <a class="brand" routerLink="/" (click)="closeNav()">
-      <span class="brand__mark"><app-icon name="bolt" [size]="21" /></span>
+      <span class="brand__mark"><img src="zipcloud-logo.svg" alt="" /></span>
       <span class="brand__text">
         <span class="brand__name">ZipCloud</span>
         <span class="brand__tag">Heavy cloud</span>
@@ -78,6 +78,9 @@
         >
           <app-icon name="menu" />
         </button>
+        <a class="topbar__brand" routerLink="/" aria-label="ZipCloud overview">
+          <img src="zipcloud-logo.svg" alt="" />
+        </a>
         <div class="topbar__titles">
           <span class="crumb">Console</span>
           <h1>{{ pageTitle() }}</h1>

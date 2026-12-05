@@ -14,7 +14,7 @@ export function UsageRing({
   caption,
   size = 96,
   stroke = 8,
-  accent = "var(--zc-accent, #b8f04a)",
+  accent = "var(--zc-accent, #2ee6f6)",
   trackColor = "var(--zc-track, rgba(255, 255, 255, 0.09))",
 }: UsageRingProps) {
   const clamped = Math.min(100, Math.max(0, value));
