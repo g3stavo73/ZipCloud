@@ -20,7 +20,7 @@ describe('App shell', () => {
     const element = fixture.nativeElement as HTMLElement;
 
     expect(element.querySelector('.brand__name')?.textContent).toContain('ZipCloud');
-    expect(element.querySelectorAll('.nav__item')).toHaveLength(5);
+    expect(element.querySelectorAll('.nav__item')).toHaveLength(6);
     expect(element.textContent).toContain('Demo');
   });
 

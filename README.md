@@ -4,10 +4,12 @@
 
 # ZipCloud
 
-**Heavy cloud for Unreal Engine, AI training and large builds.**
+**The AI-native artificial computing cloud.**
 
-Rent GPU machines by the minute, watch the meter, and keep the fleet under control.
+Request logical AI capacity from a measured fabric, keep every claim backed by real hardware, and
+keep conventional GPU machines as a fallback rather than the product identity.
 
+[![CI](https://github.com/g3stavo73/ZipCloud/actions/workflows/ci.yml/badge.svg)](https://github.com/g3stavo73/ZipCloud/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-2ee6f6?style=flat-square&labelColor=0b3478)](LICENSE)
 [![Angular](https://img.shields.io/badge/Angular-22-DD0031?style=flat-square&logo=angular&logoColor=white)](dashboard)
 [![React](https://img.shields.io/badge/React-19-087EA4?style=flat-square&logo=react&logoColor=white)](ui)
@@ -15,7 +17,7 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 [![.NET](https://img.shields.io/badge/.NET-8-512BD4?style=flat-square&logo=dotnet&logoColor=white)](clients)
 [![Node](https://img.shields.io/badge/Node-%3E%3D22.12-339933?style=flat-square&logo=node.js&logoColor=white)](package.json)
 
-[Console tour](#console-tour) · [Quick start](#quick-start) · [Widgets](#reusable-widgets) · [Architecture](#architecture)
+[Console tour](#console-tour) · [Quick start](#quick-start) · [CLI](#cli) · [AI fabric](#ai-native-compute) · [Widgets](#reusable-widgets) · [Architecture](#architecture) · [Audit](#engineering-audit)
 
 </div>
 
@@ -23,8 +25,9 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 
 ## What ships today
 
+- **AI compute fabric** — a **Compute** page that reads AvanT's measured `avant.fabric/v1` contract, shows CPU AI units, host AI memory, accelerator availability and explicit boundaries, and stores durable `feasible`/`rejected` planning decisions. Unsupported accelerator requests are rejected, never mapped to CPU.
 - **Identity-first sign-in** — Microsoft Entra ID and Google Workspace through OIDC, short-lived JWT access tokens and rotating refresh tokens in an HttpOnly cookie.
-- **Fleet console** — start and stop GPU machines, watch live utilization rings, session cost and uptime.
+- **Fleet console** — start and stop GPU machines, track session cost and uptime, and show utilization only when the control plane reports measured telemetry. Demo mode keeps clearly labeled demo rings.
 - **Workload queue** — dispatch Unreal, training, build and render jobs, then filter, search, cancel or retry them.
 - **Cost control** — daily spend chart, monthly budget meter, workload mix and CSV export.
 - **Workspace settings** — control-plane URL, pinned demo mode, theme, budget and JSON snapshot export.
@@ -32,9 +35,16 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 - **Reusable widgets** — the same React sparkline and usage ring ship as framework-agnostic custom elements for Angular.
 
 The console runs against realistic demo data out of the box. When the C# control plane is reachable, it asks for
-an identity, stores the access token in session storage and switches to live machine data and provider health.
-A pinned demo workspace remains available from the sign-in screen. Jobs and usage load from the control plane;
-invoice endpoints remain demo-only.
+an identity, stores the access token in session storage and switches to live machine data, provider health,
+compute capacity and planning history. A pinned demo workspace remains available from the sign-in screen.
+
+The AI-native path is deliberately honest: **demo mode never shows fabricated capacity**. The Compute page
+needs a live control plane with `AVANT_BIN` pointing to an AvanT 0.3+ binary. `GET /compute/capacity` validates
+`avant.fabric/v1`; `POST /compute/plans` persists `avant.plan/v1` decisions. A plan is not a reservation or a job.
+
+Jobs are persisted queue records. When `ZIPCLOUD_JOB_EXECUTION=true`, queued jobs on running allocations execute
+the bounded CPU workload and store the versioned `avant.execution/v1` report; otherwise they remain queued.
+Live utilization is shown as "not reported" until a telemetry agent exists. Invoice endpoints remain demo-only.
 
 ## Console tour
 
@@ -52,13 +62,38 @@ invoice endpoints remain demo-only.
 
 The mobile layout is a first-class target: [overview on a 390 px viewport](docs/screenshots/overview-mobile.png).
 
+### AI compute fabric
+
+![ZipCloud Compute page](docs/screenshots/compute.png)
+
+## CLI
+
+`core/` ships a native `zipcloud` CLI for automation and terminal workflows. It uses a real HTTP
+client (rustls), supports JSON output and documented exit codes, and covers health, providers,
+profiles, machines, jobs, usage and the AvanT compute fabric.
+
+```bash
+cargo install --path core
+
+zipcloud status
+zipcloud auth dev-login --email operator@example.com --save
+zipcloud machines start --profile gpu-rtx4090
+zipcloud jobs submit --name train --kind training --profile gpu-rtx4090
+zipcloud compute capacity
+zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512
+zipcloud --json compute plans
+```
+
+A rejected plan exits `6` and prints the measured reason; it is not mapped to CPU. See
+[docs/cli.md](docs/cli.md) for authentication, exit codes, JSON errors and shell completion.
+
 ## Native client
 
 `clients/` contains a shared Avalonia 11 console for desktop and Android. It talks to the same
 control plane as the web console and adapts the layout down to a 390 px phone viewport.
 
-| Desktop                                       | Android                                        |
-| --------------------------------------------- | ---------------------------------------------- |
+| Desktop                                                       | Android                                                      |
+| ------------------------------------------------------------- | ------------------------------------------------------------ |
 | ![Native desktop client](docs/screenshots/native-desktop.png) | ![Native Android client](docs/screenshots/native-mobile.png) |
 
 ```bash
@@ -67,6 +102,28 @@ dotnet build clients/ZipCloud.Mobile/ZipCloud.Mobile.csproj
 ```
 
 See [clients/README.md](clients/README.md) for the Android SDK and JDK setup.
+
+## AI-native compute
+
+The Compute page is backed by AvanT's measured contracts, not a mock catalogue:
+
+| Layer                     | What it does                                                                 | What it refuses to claim                           |
+| ------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------- |
+| `avant fabric`            | Reports CPU AI units, host memory and zero-capacity accelerator/device pools | That a logical pool adds physical capacity         |
+| `avant plan`              | Evaluates CPU/RAM/GPU requests against a measured snapshot                   | That a feasible plan is a reservation              |
+| ZipCloud `ComputePlanner` | Persists `feasible`/`rejected` decisions with reasons                        | That unsupported workloads or accelerators can run |
+| Dashboard Compute page    | Shows capacity, adapters, boundaries and plan history                        | Fabricated capacity in demo mode                   |
+
+Read [the AI-native architecture](docs/ai-native-architecture.md) and [free access and real costs](docs/free-access.md).
+
+![Planning an accelerator request and receiving an explicit rejection](docs/screenshots/compute-planning.png)
+
+## Engineering audit
+
+The 2026-12-05 AI-native audit records the verified build/test baseline, the new fabric/planning
+slice and the remaining production gates. The earlier audit covers the runtime, usage and
+refresh-token fixes. See [docs/audit-ai-native-2026-12-05.md](docs/audit-ai-native-2026-12-05.md)
+and [docs/audit-2026-12-05.md](docs/audit-2026-12-05.md).
 
 ## Quick start
 
@@ -88,12 +145,29 @@ export ZIPCLOUD_JWT_KEY="$(openssl rand -base64 48)"
 dotnet run --project control/ZipCloud.Control.csproj
 ```
 
+To enable the AI fabric and the AvanT CPU execution adapter, build AvanT and point the control plane at it:
+
+```bash
+export AVANT_BIN=/absolute/path/to/AvanT-framework/build/dev/avant
+export ZIPCLOUD_JOB_EXECUTION=true
+```
+
+`AVANT_BIN` is enough for the Compute page (`/compute/capacity` and `/compute/plans`). The executor
+flag is only needed to run queued jobs. If AvanT is missing or returns an invalid contract, the
+compute endpoints return `503` instead of inventing capacity.
+
+Optional executor controls: `ZIPCLOUD_JOB_POLL_SECONDS` (default 2),
+`ZIPCLOUD_AVANT_MATRIX_SIZE` (2–2048, default 128), `ZIPCLOUD_AVANT_THREADS`
+(default `min(cores, 4)`) and `ZIPCLOUD_AVANT_TIMEOUT_SECONDS` (default 300). The compute probe
+uses `ZIPCLOUD_AVANT_PROBE_TIMEOUT_SECONDS` (default 15).
+
 Sign in with the development identity, then connect the backend in **Settings → Control plane**:
 
 - `/api` with the Angular dev proxy (forwards to `http://localhost:5080`), or
 - a full URL such as `http://localhost:5080`.
 
-Press **Save & test**. If the API is unreachable, demo data stays on.
+Press **Save & test**. If the API is unreachable, demo data stays on. With a live control plane,
+open **Compute** to inspect the measured fabric and submit a planning request.
 
 ### Microsoft and Google sign-in
 
@@ -156,14 +230,14 @@ npm run build
 ```
 zipcloud/
 ├── dashboard/   Angular 22 control panel (the console)
+├── control/     C# .NET 8 control plane, SQLite store and AvanT probe
 ├── ui/          @zipcloud/ui — React widgets + custom elements
-├── core/        Rust CLI and future node agent
+├── core/        Rust CLI
 ├── native/      C++ modules and Unreal Engine integration
-├── control/     C# control plane API and Windows service
 ├── clients/     Avalonia desktop and Android console
 ├── scripts/     Python provisioning, benchmarks and training helpers
 ├── infra/       Terraform, Docker and machine images
-└── docs/        Architecture notes and screenshots
+└── docs/        Architecture, AI-native design, CLI reference and audits
 ```
 
 ### Monorepo scripts
@@ -241,7 +315,7 @@ ZipCloudApi  ──HTTP──▶  C# control plane  ──▶  providers
 - **Angular** owns routing, the shell and all console screens.
 - **React** is limited to reusable visual widgets, exposed as custom elements.
 - **C#** owns the control plane API, OIDC/JWT authentication, durable allocation state and the provider adapter boundary.
-- **Rust** provides the `zipcloud` CLI and is the starting point for a node agent; it does not schedule or execute jobs yet.
+- **Rust** provides the `zipcloud` CLI for the control plane; scheduling and node execution remain in the control plane.
 - **C++** handles native Unreal and GPU work; the current module is a stub.
 - **Python** provides provisioning and benchmark scaffolds.
 
@@ -254,8 +328,8 @@ refresh tokens, provider health checks and automatic failover are implemented. M
 creates durable, tenant-scoped allocations in SQLite and goes through a provider registry; the
 shipped default is still a local development stub, while RunPod is available when configured.
 RBAC, network isolation, a secret manager and audit logging remain open. Jobs and usage are
-durable control-plane records and the console reads and writes them live. Real scheduling,
-execution, object storage and invoice APIs remain backend work.
+durable control-plane records and the console reads and writes them live. Multi-job scheduling,
+GPU execution, object storage and invoice APIs remain backend work.
 
 ## License
 

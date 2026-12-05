@@ -1,8 +1,8 @@
 [package]
 name = "zipcloud-core"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
-description = "ZipCloud core agent: CLI, scheduler and machine control"
+description = "ZipCloud CLI client for the AI compute control plane"
 license = "MIT"
 
 [[bin]]
@@ -11,4 +11,10 @@ path = "src/main.rs"
 
 [dependencies]
 serde_json = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
+ureq = { version = "3.6.0", default-features = false, features = ["rustls", "json"] }
+serde = { version = "1", features = ["derive"] }
+clap_complete = "4"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

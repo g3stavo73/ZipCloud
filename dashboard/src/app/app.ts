@@ -33,6 +33,7 @@ export class App {
   readonly navOpen = signal(false);
   readonly navItems: NavItem[] = [
     { label: 'Overview', path: '/', icon: 'grid', exact: true },
+    { label: 'Compute', path: '/compute', icon: 'chip', exact: false },
     { label: 'Machines', path: '/machines', icon: 'server', exact: false },
     { label: 'Jobs', path: '/jobs', icon: 'layers', exact: false },
     { label: 'Billing', path: '/billing', icon: 'card', exact: false },
@@ -47,22 +48,13 @@ export class App {
     { initialValue: this.router.url },
   );
 
-  readonly pageTitle = computed(() => {
-    const url = this.url();
-    if (url.startsWith('/login')) return 'Sign in';
-    if (url.startsWith('/auth/callback')) return 'Signing in';
-    if (url.startsWith('/machines')) return 'Machines';
-    if (url.startsWith('/jobs')) return 'Jobs';
-    if (url.startsWith('/billing')) return 'Billing';
-    if (url.startsWith('/settings')) return 'Settings';
-    return 'Overview';
-  });
+  readonly pageTitle = computed(() => this.titleFor(this.url()));
 
   constructor() {
     this.updateTitle();
     this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
-      .subscribe(() => this.updateTitle());
+      .subscribe((event) => this.updateTitle(event.urlAfterRedirects));
   }
 
   readonly isAuthRoute = computed(
@@ -94,8 +86,19 @@ export class App {
     return 'Demo';
   });
 
-  private updateTitle(): void {
-    this.title.setTitle(`${this.pageTitle()} · ZipCloud`);
+  private updateTitle(url = this.url()): void {
+    this.title.setTitle(`${this.titleFor(url)} · ZipCloud`);
+  }
+
+  private titleFor(url: string): string {
+    if (url.startsWith('/login')) return 'Sign in';
+    if (url.startsWith('/auth/callback')) return 'Signing in';
+    if (url.startsWith('/compute')) return 'Compute';
+    if (url.startsWith('/machines')) return 'Machines';
+    if (url.startsWith('/jobs')) return 'Jobs';
+    if (url.startsWith('/billing')) return 'Billing';
+    if (url.startsWith('/settings')) return 'Settings';
+    return 'Overview';
   }
 
   toggleNav(): void {

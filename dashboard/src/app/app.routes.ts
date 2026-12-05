@@ -21,6 +21,12 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/overview/overview').then((m) => m.OverviewPage),
   },
   {
+    path: 'compute',
+    title: 'Compute · ZipCloud',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/compute/compute').then((m) => m.ComputePage),
+  },
+  {
     path: 'machines',
     title: 'Machines · ZipCloud',
     canActivate: [authGuard],

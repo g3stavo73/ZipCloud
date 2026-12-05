@@ -72,6 +72,21 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
     }
 
     [Fact]
+    public async Task ReportsUsageFromAllocationHistory()
+    {
+        using var client = await AuthenticatedClientAsync();
+        await StartAsync(client, "gpu-rtx4090", "usage-host");
+
+        var usage = await client.GetFromJsonAsync<List<UsageDay>>("/usage", JsonOptions);
+        Assert.NotNull(usage);
+        Assert.Equal(14, usage.Count);
+        Assert.Equal(
+            DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+            usage[^1].Date);
+        Assert.True(usage[^1].Cost >= 0);
+    }
+
+    [Fact]
     public async Task QueuesAndCancelsAJobAgainstAnAllocation()
     {
         using var client = await AuthenticatedClientAsync();
@@ -157,6 +172,13 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         Assert.NotNull(rotated);
         Assert.NotEqual(session.AccessToken, rotated.AccessToken);
 
+        using var replayClient = _factory.CreateClient();
+        using var replayRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/refresh");
+        replayRequest.Headers.Add("Cookie", cookie);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await replayClient.SendAsync(replayRequest)).StatusCode);
+
         using var logoutRequest = new HttpRequestMessage(HttpMethod.Post, "/auth/logout");
         logoutRequest.Headers.Add("Cookie", cookie);
         var logout = await client.SendAsync(logoutRequest);
@@ -195,6 +217,103 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         Assert.Equal("claims@example.com", me.Email);
     }
 
+
+    [Fact]
+    public async Task ReportsAvanTFabricAndPersistsComputePlans()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var script = await WriteFakeAvanTAsync();
+        try
+        {
+            using var factory = _factory.WithWebHostBuilder(builder =>
+                builder.UseSetting("AVANT_BIN", script));
+            using var client = await AuthenticatedClientAsync(factory);
+
+            var capacity = await client.GetFromJsonAsync<ComputeCapacityDto>(
+                "/compute/capacity",
+                JsonOptions);
+            Assert.NotNull(capacity);
+            Assert.Equal("zipcloud.compute.capacity/v1", capacity.Schema);
+            Assert.Equal("avant.fabric/v1", capacity.AvantSchema);
+            Assert.Equal(4, capacity.LogicalCores);
+            Assert.Contains(
+                capacity.ComputePools,
+                pool => pool.Id == "cpu-ai" && pool.Available);
+
+            var feasible = await client.PostAsJsonAsync("/compute/plans", new
+            {
+                name = "cpu plan",
+                workload = "cpu-matmul",
+                framework = "native-cli",
+                cpuCores = 2,
+                memoryMb = 512,
+                acceleratorUnits = 0,
+                gpuCount = 0,
+                vramMb = 0,
+            });
+            Assert.Equal(HttpStatusCode.Created, feasible.StatusCode);
+            var feasiblePlan = await feasible.Content.ReadFromJsonAsync<ComputePlanDto>(JsonOptions);
+            Assert.NotNull(feasiblePlan);
+            Assert.Equal("feasible", feasiblePlan.Status);
+            Assert.False(string.IsNullOrWhiteSpace(feasiblePlan.PlanJson));
+
+            var rejected = await client.PostAsJsonAsync("/compute/plans", new
+            {
+                name = "accelerator plan",
+                workload = "cpu-matmul",
+                framework = "native-cli",
+                cpuCores = 2,
+                memoryMb = 512,
+                acceleratorUnits = 1,
+                gpuCount = 0,
+                vramMb = 0,
+            });
+            Assert.Equal(HttpStatusCode.Created, rejected.StatusCode);
+            var rejectedPlan = await rejected.Content.ReadFromJsonAsync<ComputePlanDto>(JsonOptions);
+            Assert.NotNull(rejectedPlan);
+            Assert.Equal("rejected", rejectedPlan.Status);
+            Assert.Contains(
+                rejectedPlan.Reasons,
+                reason => reason.Contains("accelerator", StringComparison.Ordinal));
+
+            var plans = await client.GetFromJsonAsync<List<ComputePlanDto>>(
+                "/compute/plans",
+                JsonOptions);
+            Assert.NotNull(plans);
+            Assert.Equal(2, plans.Count);
+        }
+        finally
+        {
+            File.Delete(script);
+        }
+    }
+
+    [Fact]
+    public async Task ReportsComputeUnavailableWithoutAvanT()
+    {
+        using var client = await AuthenticatedClientAsync();
+
+        var capacity = await client.GetAsync("/compute/capacity");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, capacity.StatusCode);
+
+        var plan = await client.PostAsJsonAsync("/compute/plans", new
+        {
+            name = "no avant",
+            workload = "cpu-matmul",
+            framework = "native-cli",
+            cpuCores = 1,
+            memoryMb = 128,
+            acceleratorUnits = 0,
+            gpuCount = 0,
+            vramMb = 0,
+        });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, plan.StatusCode);
+    }
+
     [Fact]
     public async Task ReportsProviderHealthWithoutExposingSecrets()
     {
@@ -215,9 +334,10 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         }
     }
 
-    private async Task<HttpClient> AuthenticatedClientAsync()
+    private async Task<HttpClient> AuthenticatedClientAsync(
+        WebApplicationFactory<Program>? factory = null)
     {
-        var client = _factory.CreateClient();
+        var client = (factory ?? _factory).CreateClient();
         var login = await client.PostAsJsonAsync("/auth/dev-login", new
         {
             email = $"operator-{Guid.NewGuid():N}@example.com",
@@ -229,6 +349,86 @@ public sealed class ControlApiTests : IClassFixture<WebApplicationFactory<Progra
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
         return client;
+    }
+
+    private static async Task<string> WriteFakeAvanTAsync()
+    {
+        var script = Path.Combine(
+            Path.GetTempPath(),
+            $"fake-avant-api-{Guid.NewGuid():N}.sh");
+        await File.WriteAllTextAsync(
+            script,
+            """
+            #!/bin/sh
+            if [ "$1" = "fabric" ]; then
+              cat <<'JSON'
+              {
+                "schema": "avant.fabric/v1",
+                "generated_at": "2026-12-05T18:00:00Z",
+                "host": { "os": "linux", "architecture": "x86_64" },
+                "cpu": {
+                  "logical_cores": 4,
+                  "host_memory": { "total_bytes": 8589934592, "available_bytes": 4294967296 }
+                },
+                "compute_pools": [
+                  {
+                    "id": "cpu-ai",
+                    "kind": "ai-compute",
+                    "unit": "worker-thread",
+                    "backend": "cpu-matmul",
+                    "source": "physical",
+                    "physical_source": "cpu",
+                    "total_units": 4,
+                    "available_units": 4,
+                    "available": true,
+                    "workloads": ["cpu-matmul"],
+                    "framework_adapters": ["native-cli"],
+                    "detail": "Logical CPU pool."
+                  }
+                ],
+                "memory_pools": [
+                  {
+                    "id": "host-ai-memory",
+                    "domain": "host_ram",
+                    "source": "physical",
+                    "total_bytes": 8589934592,
+                    "available_bytes": 4294967296,
+                    "available": true,
+                    "virtualized": false,
+                    "detail": "Host-backed memory, not VRAM."
+                  }
+                ],
+                "framework_adapters": [
+                  { "id": "native-cli", "status": "implemented", "detail": "CLI." }
+                ],
+                "capabilities": {
+                  "workloads": ["cpu-matmul"],
+                  "distributed_execution": false,
+                  "reservations": false,
+                  "cancellation": false,
+                  "telemetry": "process-local"
+                },
+                "limitations": ["Logical pools do not add physical capacity."]
+              }
+            JSON
+            else
+              cat <<'JSON'
+              {
+                "schema": "avant.plan/v1",
+                "feasible": true,
+                "reasons": ["Request fits within measured host CPU and available host RAM."],
+                "warnings": ["No reservation is created."]
+              }
+            JSON
+            fi
+            """);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                script,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        return script;
     }
 
     private static byte[] DecodeJwtPayload(string token)

@@ -111,6 +111,23 @@ export class JobsPage {
     this.search.set((event.target as HTMLInputElement).value);
   }
 
+  resultSummary(job: Job): string {
+    if (!job.resultJson) {
+      return '—';
+    }
+    try {
+      const report = JSON.parse(job.resultJson) as {
+        checksum?: number;
+        wall_time_us?: number;
+        matrix_size?: number;
+      };
+      const wall = report.wall_time_us ? `${(report.wall_time_us / 1000).toFixed(1)} ms` : '—';
+      return `${report.matrix_size ?? '?'}² · ${wall} · checksum ${report.checksum ?? '—'}`;
+    } catch {
+      return 'report attached';
+    }
+  }
+
   async submit(): Promise<void> {
     if (await this.api.dispatchJob(this.draft())) {
       this.modalOpen.set(false);

@@ -1,202 +1,277 @@
-use clap::{Parser, Subcommand};
-use std::process::Command;
+mod api;
+mod commands;
+mod output;
 
-// ZipCloud core agent (Rust CLI).
-// Talks to the C# control plane at http://localhost:5080 by default
-// (ZIP_CLOUD_API env var overrides it). Uses `curl` if available;
-// without it the commands print what they would have called.
-const API_DEFAULT: &str = "http://localhost:5080";
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::{generate, Shell};
 
-const PROFILES: [(&str, &str, u32, &str, u32, f64, &str); 4] = [
-    (
-        "gpu-rtx4090",
-        "RTX 4090",
-        24,
-        "16 vCPU",
-        64,
-        0.69,
-        "eu-west-1",
-    ),
-    (
-        "gpu-rtx3090",
-        "RTX 3090",
-        24,
-        "12 vCPU",
-        48,
-        0.44,
-        "eu-west-1",
-    ),
-    (
-        "gpu-a100-80",
-        "A100 SXM",
-        80,
-        "32 vCPU",
-        128,
-        1.89,
-        "eu-central-1",
-    ),
-    ("cpu-build", "No GPU", 0, "32 vCPU", 128, 0.19, "eu-west-1"),
-];
+const DEFAULT_API: &str = "http://localhost:5080";
 
 #[derive(Parser)]
-#[command(name = "zipcloud", version, about = "ZipCloud core agent")]
-struct Cli {
+#[command(
+    name = "zipcloud",
+    version,
+    about = "ZipCloud AI compute cloud CLI",
+    long_about = "A professional command-line client for the ZipCloud control plane.\n\n\
+                  The CLI reads measured AvanT fabric capacity, plans logical AI compute,\n\
+                  and manages machines and jobs. It never invents accelerator capacity:\n\
+                  rejected plans are reported as rejected.",
+    after_help = "Examples:\n  zipcloud status\n  zipcloud profiles\n  zipcloud machines start --profile gpu-rtx4090\n  zipcloud jobs submit --name train --kind training --profile gpu-rtx4090\n  zipcloud compute capacity\n  zipcloud compute plan --name cpu-ai --cpu-cores 4 --memory-mb 512\n  zipcloud --json compute capacity\n\nEnvironment:\n  ZIPCLOUD_API      Control-plane base URL (default http://localhost:5080)\n  ZIPCLOUD_TOKEN    Bearer token for protected endpoints\n  NO_COLOR          Disable ANSI color\n\nExit codes:\n  0 success, 1 API/runtime error, 2 usage, 3 auth, 4 connection/timeout,\n  5 not found, 6 conflict or rejected plan, 7 unavailable."
+)]
+pub struct Cli {
+    /// Control-plane base URL.
+    #[arg(
+        long,
+        global = true,
+        env = "ZIPCLOUD_API",
+        default_value = DEFAULT_API,
+        value_name = "URL"
+    )]
+    pub api: String,
+
+    /// Bearer token for protected endpoints.
+    #[arg(long, global = true, env = "ZIPCLOUD_TOKEN", value_name = "TOKEN")]
+    pub token: Option<String>,
+
+    /// Request timeout in seconds.
+    #[arg(
+        long,
+        global = true,
+        env = "ZIPCLOUD_TIMEOUT",
+        default_value_t = 15,
+        value_name = "SECONDS"
+    )]
+    pub timeout: u64,
+
+    /// Emit machine-readable JSON.
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Disable ANSI color.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+
     #[command(subcommand)]
-    command: Commands,
+    pub command: Commands,
 }
 
 #[derive(Subcommand)]
-enum Commands {
-    /// Show ZipCloud status (control plane health + machines)
+pub enum Commands {
+    /// Show control-plane health, providers and active machines.
     Status,
-    /// List machine profiles (same ids as the dashboard)
+    /// Show the public health endpoint.
+    Health,
+    /// List provider health.
+    Providers,
+    /// List machine profiles.
     Profiles,
-    /// Start a heavy machine
-    Start {
-        /// Machine profile, e.g. gpu-rtx4090
-        #[arg(long, default_value = "gpu-rtx4090")]
-        profile: String,
+    /// Manage machines.
+    #[command(subcommand)]
+    Machines(MachineCommand),
+    /// Manage jobs.
+    #[command(subcommand)]
+    Jobs(JobCommand),
+    /// Inspect measured AI fabric and request compute plans.
+    #[command(subcommand)]
+    Compute(ComputeCommand),
+    /// Authenticate and inspect the current user.
+    #[command(subcommand)]
+    Auth(AuthCommand),
+    /// Show 14-day usage.
+    Usage,
+    /// Print the CLI version.
+    Version,
+    /// Print shell completion.
+    Completions {
+        /// Shell to generate completion for.
+        #[arg(value_enum)]
+        shell: ShellChoice,
     },
-    /// Stop a machine (by profile id; no id stops every running machine)
-    Stop {
-        /// Machine / profile id, e.g. gpu-rtx4090
+}
+
+#[derive(Subcommand)]
+pub enum MachineCommand {
+    /// List machines.
+    List {
+        /// Include stopped and failed machines.
         #[arg(long)]
-        id: Option<String>,
+        all: bool,
     },
-    /// Queue a heavy job (unreal | training | build | render)
-    Run {
-        /// Job name
-        job: String,
-        /// Job kind
-        #[arg(long, default_value = "unreal")]
-        kind: String,
-        /// Machine profile
-        #[arg(long, default_value = "gpu-rtx4090")]
+    /// Show one machine.
+    Get {
+        /// Allocation id.
+        id: String,
+    },
+    /// Start a machine.
+    Start {
+        /// Machine profile id, e.g. gpu-rtx4090.
+        #[arg(long)]
         profile: String,
+        /// Optional allocation name.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Stop one machine or the whole fleet.
+    Stop {
+        /// Allocation id. Omit with --all to stop the fleet.
+        id: Option<String>,
+        /// Stop every active machine. Requires explicit opt-in.
+        #[arg(long)]
+        all: bool,
     },
 }
 
-fn api_base() -> String {
-    std::env::var("ZIP_CLOUD_API").unwrap_or_else(|_| API_DEFAULT.to_string())
+#[derive(Subcommand)]
+pub enum JobCommand {
+    /// List jobs.
+    List {
+        /// Filter by status: queued, running, completed, failed, cancelled.
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// Queue a job.
+    Submit {
+        /// Job name.
+        #[arg(long)]
+        name: String,
+        /// Job kind.
+        #[arg(long, value_enum)]
+        kind: JobKind,
+        /// Machine profile id.
+        #[arg(long)]
+        profile: String,
+        /// Existing allocation id.
+        #[arg(long)]
+        allocation: Option<String>,
+    },
+    /// Cancel a queued or running job.
+    Cancel {
+        /// Job id.
+        id: String,
+    },
+    /// Requeue a finished job.
+    Retry {
+        /// Job id.
+        id: String,
+    },
 }
 
-fn encode(value: &str) -> String {
-    value
-        .bytes()
-        .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                (byte as char).to_string()
-            }
-            _ => format!("%{byte:02X}"),
-        })
-        .collect()
+#[derive(Subcommand)]
+pub enum ComputeCommand {
+    /// Show versioned AvanT contracts.
+    Contracts,
+    /// Show measured compute and memory pools.
+    Capacity,
+    /// List durable compute plans.
+    Plans,
+    /// Request a side-effect-free compute plan.
+    Plan {
+        /// Plan name.
+        #[arg(long, default_value = "cpu-ai-plan")]
+        name: String,
+        /// Workload id.
+        #[arg(long, default_value = "cpu-matmul")]
+        workload: String,
+        /// Framework adapter id.
+        #[arg(long, default_value = "native-cli")]
+        framework: String,
+        /// Requested CPU cores.
+        #[arg(long, default_value_t = 2)]
+        cpu_cores: u32,
+        /// Requested memory in MiB.
+        #[arg(long, default_value_t = 512)]
+        memory_mb: i64,
+        /// Requested artificial accelerator units.
+        #[arg(long, default_value_t = 0)]
+        accelerator_units: u32,
+        /// Requested physical GPU count.
+        #[arg(long, default_value_t = 0)]
+        gpu_count: u32,
+        /// Requested physical VRAM in MiB.
+        #[arg(long, default_value_t = 0)]
+        vram_mb: i64,
+    },
 }
 
-fn run_curl(cmd: &mut Command) -> Result<String, String> {
-    let out = cmd.output().map_err(|error| error.to_string())?;
-    let body = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if out.status.success() {
-        return Ok(body);
+#[derive(Subcommand)]
+pub enum AuthCommand {
+    /// Exchange a development email for a bearer token.
+    DevLogin {
+        /// Email address.
+        #[arg(long)]
+        email: String,
+        /// Display name.
+        #[arg(long)]
+        name: Option<String>,
+        /// Save the token to the user config directory.
+        #[arg(long)]
+        save: bool,
+    },
+    /// Show the current user.
+    Whoami,
+    /// Remove the saved token and call logout.
+    Logout,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum JobKind {
+    Unreal,
+    Training,
+    Build,
+    Render,
+}
+
+impl JobKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreal => "unreal",
+            Self::Training => "training",
+            Self::Build => "build",
+            Self::Render => "render",
+        }
     }
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    Err(if !body.is_empty() {
-        body
-    } else if !stderr.is_empty() {
-        stderr
-    } else {
-        format!("curl exited with {}", out.status)
-    })
 }
 
-fn api_get(path: &str) -> Result<String, String> {
-    let url = format!("{}{}", api_base(), path);
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sS", "--fail-with-body", "--max-time", "2", &url]);
-    run_curl(&mut cmd)
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ShellChoice {
+    Bash,
+    Zsh,
+    Fish,
 }
 
-fn api_post(path: &str, body: Option<&str>) -> Result<String, String> {
-    let url = format!("{}{}", api_base(), path);
-    let mut cmd = Command::new("curl");
-    cmd.args([
-        "-sS",
-        "--fail-with-body",
-        "--max-time",
-        "5",
-        "-X",
-        "POST",
-        &url,
-    ]);
-    if let Some(b) = body {
-        cmd.args(["-H", "Content-Type: application/json", "-d", b]);
+impl ShellChoice {
+    fn shell(self) -> Shell {
+        match self {
+            Self::Bash => Shell::Bash,
+            Self::Zsh => Shell::Zsh,
+            Self::Fish => Shell::Fish,
+        }
     }
-    run_curl(&mut cmd)
 }
+
+#[cfg(unix)]
+fn reset_sigpipe() {
+    // Rust ignores SIGPIPE by default, which turns `zipcloud ... | head` into a panic.
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
+}
+
+#[cfg(not(unix))]
+fn reset_sigpipe() {}
 
 fn main() {
+    reset_sigpipe();
     let cli = Cli::parse();
-    match cli.command {
-        Commands::Status => {
-            println!("ZipCloud 0.2.0 — control plane: {}", api_base());
-            match api_get("/health") {
-                Ok(h) => println!("health: {h}"),
-                Err(error) => println!("health: {error}"),
-            }
-            match api_get("/machines") {
-                Ok(m) => println!("machines: {m}"),
-                Err(error) => println!("machines: {error}"),
-            }
-        }
-        Commands::Profiles => {
-            for (id, gpu, vram, cpu, ram, rate, region) in PROFILES {
-                println!("{id}: {gpu} {vram}GB, {cpu}, {ram}GB RAM, ${rate:.2}/h, {region}");
-            }
-        }
-        Commands::Start { profile } => {
-            if !PROFILES.iter().any(|(id, ..)| *id == profile.as_str()) {
-                eprintln!("unknown profile: {profile} (see `zipcloud profiles`)");
-                std::process::exit(2);
-            }
-            match api_post(
-                &format!("/machines/start?profile={}", encode(&profile)),
-                None,
-            ) {
-                Ok(r) => println!("started {profile}: {r}"),
-                Err(error) => println!("could not start {profile}: {error}"),
-            }
-        }
-        Commands::Stop { id } => {
-            let path = match id {
-                Some(i) => format!("/machines/stop?id={}", encode(&i)),
-                None => "/machines/stop?all=true".to_string(),
-            };
-            match api_post(&path, None) {
-                Ok(r) => println!("stopped: {r}"),
-                Err(error) => println!("could not stop: {error}"),
-            }
-        }
-        Commands::Run { job, kind, profile } => {
-            let body = format!(
-                "{{\"name\":{},\"kind\":{},\"profileId\":{}}}",
-                serde_json::to_string(&job).unwrap_or_else(|_| format!("\"{job}\"")),
-                serde_json::to_string(&kind).unwrap_or_else(|_| format!("\"{kind}\"")),
-                serde_json::to_string(&profile).unwrap_or_else(|_| format!("\"{profile}\"")),
-            );
-            match api_post("/jobs", Some(&body)) {
-                Ok(r) => println!("job queued: {r}"),
-                Err(error) => println!("could not queue job '{job}': {error}"),
-            }
-        }
+    if let Commands::Completions { shell } = &cli.command {
+        let mut command = Cli::command();
+        generate(
+            shell.shell(),
+            &mut command,
+            "zipcloud",
+            &mut std::io::stdout(),
+        );
+        return;
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::encode;
-
-    #[test]
-    fn encodes_query_values() {
-        assert_eq!(encode("gpu-rtx4090"), "gpu-rtx4090");
-        assert_eq!(encode("a b&c"), "a%20b%26c");
-    }
+    std::process::exit(commands::dispatch(cli));
 }

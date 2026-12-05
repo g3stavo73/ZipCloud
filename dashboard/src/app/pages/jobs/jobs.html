@@ -86,6 +86,7 @@
               <th class="hide-sm">Profile</th>
               <th>Progress</th>
               <th class="hide-sm">Duration</th>
+              <th class="hide-sm">AvanT report</th>
               <th class="right">Cost</th>
               <th class="right">Actions</th>
             </tr>
@@ -129,6 +130,7 @@
                 <td class="hide-sm mono">
                   {{ job.startedAt ? duration(api.jobDuration(job)) : '—' }}
                 </td>
+                <td class="hide-sm mono">{{ resultSummary(job) }}</td>
                 <td class="right mono">{{ money(api.jobCost(job)) }}</td>
                 <td class="right">
                   <div class="row-actions">

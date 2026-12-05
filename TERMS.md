@@ -4,13 +4,16 @@
 
 ## 1. O que é a ZipCloud
 
-A ZipCloud é um projeto independente para rodar cargas pesadas (Unreal Engine, treino de IA, builds grandes) em máquinas com GPU alugadas por hora.
+A ZipCloud é um projeto independente de nuvem de computação artificial, especializada em cargas de IA. A camada de planejamento e coordenação é gratuita; a execução física depende de infraestrutura real e pode ter custo. Máquinas com GPU continuam disponíveis como opção, mas não definem o produto.
 
 ## 2. Uso
 
 - Você é responsável pelo que roda nas máquinas que alugar.
 - Não use a ZipCloud para atividades ilegais, para atacar terceiros, nem para violar licenças de software (incluindo Epic Games / Unreal Engine).
-- Custos de GPU, armazenamento e tráfego são cobrados pelo provedor escolhido, por hora de uso.
+- Planejar, consultar a capacidade medida e usar o console não tem cobrança por requisição.
+- GPU, CPU, memória, armazenamento e tráfego têm custo físico real. Esse custo é do provedor ou do patrocinador do pool, conforme a configuração da implantação.
+- A ZipCloud não promete capacidade física ilimitada nem gratuita. Quando um pool patrocinado se esgota, novas execuções são rejeitadas ou enfileiradas.
+- Nenhum pedido de acelerador é convertido silenciosamente em CPU.
 
 ## 3. Disponibilidade
 

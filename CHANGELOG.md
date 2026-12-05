@@ -5,6 +5,40 @@ All notable changes to ZipCloud are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `zipcloud` text output uses titled sections, underlined tables, dimmed labels and explicit empty
+  states. Status colors remain terminal-only and are disabled by `--no-color` or `NO_COLOR`.
+- `zipcloud` restores the default `SIGPIPE` behavior so commands piped into `head` exit cleanly
+  instead of panicking.
+
+## [0.5.0] - 2026-12-05
+
+### Added
+
+- AI-native Compute page backed by AvanT's measured `avant.fabric/v1` contract.
+- `/compute/contracts`, `/compute/capacity`, `/compute/plans` and `/compute/plans/{id}` control-plane endpoints.
+- Durable tenant-scoped `compute_plans` records with feasible/rejected decisions, reasons and raw plan JSON.
+- `AvanTComputeProbe` with schema validation and bounded process timeout.
+- `AvanTProcess` shared process adapter used by both the compute probe and the job executor.
+- Exact `--ram-mb`/`--vram-mb` planning requests from ZipCloud.
+- Explicit rejection of artificial accelerator units when no accelerator backend exists.
+- AI-native architecture, free-access and audit documentation.
+- Professional `zipcloud` Rust CLI: native rustls HTTP client, dev-login token storage with `0600` permissions, health/providers/profiles, machine and job commands, compute capacity/contracts/plans, usage, JSON output, documented exit codes and shell completion.
+
+### Changed
+
+- AvanT integration baseline is now 0.3.0 (`avant.fabric/v1`, `avant.plan/v1`, `avant.execution/v1`).
+- Control plane version is 0.5.0; dashboard shows the new Compute navigation entry.
+- Compute capacity is never fabricated in demo mode; a live AvanT-backed control plane is required.
+
+### Fixed
+
+- Planning requests no longer round memory to whole gigabytes.
+- A missing or invalid AvanT binary returns `503` instead of inventing zero capacity.
+
+## [0.4.0] - 2026-12-05
+
 ### Added
 
 - Microsoft and Google OIDC login with PKCE, tenant-scoped user records and a development login for local use.
@@ -38,8 +72,8 @@ All notable changes to ZipCloud are recorded here. The format follows
 - Job IDs stay unique when several jobs are created in the same millisecond.
 - The control plane returns a clear 400 for job requests without a profile instead of failing on
   a null lookup.
-- The Rust CLI formats hourly rates correctly, URL-encodes query values and reports HTTP errors
-  instead of claiming a rejected request succeeded.
+- The Rust CLI now uses typed API responses, sends bearer tokens, surfaces JSON error bodies and
+  never prints a rejected plan as success.
 - Turning demo mode back on restores the demo fleet rather than keeping stale live data.
 
 ## [0.1.0] - 2026-12-05

@@ -78,7 +78,7 @@ export function createDemoMachines(now: number): Machine[] {
       hourlyRate: 0.69,
       startedAt: iso(now - (2 * HOUR + 14 * MINUTE + 9_000)),
       statusChangedAt: iso(now - (2 * HOUR + 14 * MINUTE + 9_000)),
-      utilization: { gpu: 78, cpu: 46, ram: 61 },
+      utilization: { gpu: 78, cpu: 46, ram: 61, source: 'demo' },
     },
     {
       id: 'm-3090-01',
@@ -93,7 +93,7 @@ export function createDemoMachines(now: number): Machine[] {
       storageGb: 750,
       hourlyRate: 0.44,
       statusChangedAt: iso(now - 3 * HOUR),
-      utilization: { gpu: 0, cpu: 0, ram: 0 },
+      utilization: { gpu: 0, cpu: 0, ram: 0, source: 'demo' },
     },
   ];
 }

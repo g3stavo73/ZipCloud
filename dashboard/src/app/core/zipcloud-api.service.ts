@@ -5,6 +5,8 @@ import { createDemoJobs, createDemoMachines, createDemoUsage, MACHINE_PROFILES }
 import { isSameMonth, startOfDay } from './format';
 import type {
   ConnectionMode,
+  ComputeCapacity,
+  ComputePlan,
   ControlJob,
   ControlMachine,
   DailyUsage,
@@ -13,6 +15,7 @@ import type {
   Machine,
   MachineProfile,
   MachineStatus,
+  NewComputePlanRequest,
   ProviderStatus,
   NewJobRequest,
 } from './models';
@@ -42,6 +45,10 @@ export class ZipCloudApi implements OnDestroy {
   readonly status = signal<'connecting' | 'live' | 'demo'>('connecting');
   readonly health = signal<Health | null>(null);
   readonly providers = signal<ProviderStatus[]>([]);
+  readonly computeCapacity = signal<ComputeCapacity | null>(null);
+  readonly computePlans = signal<ComputePlan[]>([]);
+  readonly computeLoading = signal(false);
+  readonly computeError = signal<string | null>(null);
   readonly lastError = signal<string | null>(null);
 
   readonly machines = signal<Machine[]>(createDemoMachines(this.bootedAt));
@@ -142,11 +149,74 @@ export class ZipCloudApi implements OnDestroy {
       this.mode.set('live');
       this.status.set('live');
       this.lastError.set(null);
+      void this.refreshCompute();
       return true;
     } catch {
       if (this.mode() === 'live') this.loadDemoData();
       this.enterDemo('Control plane unreachable — showing demo data.');
       return false;
+    }
+  }
+
+  async refreshCompute(): Promise<void> {
+    if (this.mode() !== 'live') {
+      this.computeCapacity.set(null);
+      this.computePlans.set([]);
+      this.computeError.set(null);
+      return;
+    }
+
+    this.computeLoading.set(true);
+    try {
+      const [capacity, plans] = await Promise.all([
+        firstValueFrom(
+          this.http.get<ComputeCapacity>(`${this.baseUrl()}/compute/capacity`).pipe(timeout(8000)),
+        ),
+        firstValueFrom(
+          this.http.get<ComputePlan[]>(`${this.baseUrl()}/compute/plans`).pipe(timeout(5000)),
+        ),
+      ]);
+      this.computeCapacity.set(capacity);
+      this.computePlans.set(plans);
+      this.computeError.set(null);
+    } catch (error) {
+      this.computeCapacity.set(null);
+      this.computePlans.set([]);
+      this.computeError.set(this.errorMessage(error));
+    } finally {
+      this.computeLoading.set(false);
+    }
+  }
+
+  async planCompute(request: NewComputePlanRequest): Promise<ComputePlan | null> {
+    if (this.mode() !== 'live') {
+      this.toast.push(
+        'error',
+        'Compute fabric is offline',
+        'Connect the control plane with AvanT configured in Settings.',
+      );
+      return null;
+    }
+
+    try {
+      const plan = await firstValueFrom(
+        this.http
+          .post<ComputePlan>(`${this.baseUrl()}/compute/plans`, request)
+          .pipe(timeout(15000)),
+      );
+      this.computePlans.update((plans) => [plan, ...plans]);
+      this.computeError.set(null);
+      this.toast.push(
+        plan.status === 'feasible' ? 'success' : 'info',
+        plan.status === 'feasible' ? 'Compute plan feasible' : 'Compute plan rejected',
+        plan.reasons[0] ?? plan.name,
+      );
+      return plan;
+    } catch (error) {
+      const message = this.errorMessage(error);
+      this.computeError.set(message);
+      this.toast.push('error', 'Compute plan failed', message);
+      return null;
     }
   }
 
@@ -215,7 +285,7 @@ export class ZipCloudApi implements OnDestroy {
       storageGb: profile.storageGb,
       hourlyRate: profile.hourlyRate,
       statusChangedAt: new Date(timestamp).toISOString(),
-      utilization: { gpu: 0, cpu: 0, ram: 0 },
+      utilization: { gpu: 0, cpu: 0, ram: 0, source: 'demo' },
     };
     this.machines.update((machines) => [...machines, machine]);
     this.toast.push(
@@ -233,7 +303,7 @@ export class ZipCloudApi implements OnDestroy {
                 status: 'running',
                 startedAt: new Date().toISOString(),
                 statusChangedAt: new Date().toISOString(),
-                utilization: { gpu: 36, cpu: 24, ram: 41 },
+                utilization: { gpu: 36, cpu: 24, ram: 41, source: 'demo' },
               }
             : item,
         ),
@@ -283,7 +353,7 @@ export class ZipCloudApi implements OnDestroy {
                 status: 'idle',
                 startedAt: undefined,
                 statusChangedAt: new Date().toISOString(),
-                utilization: { gpu: 0, cpu: 0, ram: 0 },
+                utilization: { gpu: 0, cpu: 0, ram: 0, source: 'demo' },
               }
             : item,
         ),
@@ -468,7 +538,7 @@ export class ZipCloudApi implements OnDestroy {
             status: 'running' as MachineStatus,
             startedAt: new Date(timestamp).toISOString(),
             statusChangedAt: new Date(timestamp).toISOString(),
-            utilization: { gpu: 36, cpu: 24, ram: 41 },
+            utilization: { gpu: 36, cpu: 24, ram: 41, source: 'demo' },
           };
         }
         if (
@@ -480,7 +550,7 @@ export class ZipCloudApi implements OnDestroy {
             status: 'idle' as MachineStatus,
             startedAt: undefined,
             statusChangedAt: new Date(timestamp).toISOString(),
-            utilization: { gpu: 0, cpu: 0, ram: 0 },
+            utilization: { gpu: 0, cpu: 0, ram: 0, source: 'demo' },
           };
         }
         if (machine.status === 'running') {
@@ -490,6 +560,7 @@ export class ZipCloudApi implements OnDestroy {
               gpu: jitter(machine.utilization.gpu, 32, 97),
               cpu: jitter(machine.utilization.cpu, 18, 88),
               ram: jitter(machine.utilization.ram, 28, 84),
+              source: 'demo',
             },
           };
         }
@@ -576,6 +647,7 @@ export class ZipCloudApi implements OnDestroy {
         startedAt: job.startedAt,
         finishedAt: job.finishedAt,
         cost: job.cost,
+        resultJson: job.resultJson,
       })),
     );
   }
@@ -617,12 +689,12 @@ export class ZipCloudApi implements OnDestroy {
       startedAt:
         status === 'running' ? (machine.startedAt ?? existing?.startedAt ?? now) : undefined,
       statusChangedAt: machine.startedAt ?? existing?.statusChangedAt ?? now,
-      utilization:
-        status === 'running'
-          ? existing?.status === 'running'
-            ? existing.utilization
-            : { gpu: 64, cpu: 42, ram: 55 }
-          : { gpu: 0, cpu: 0, ram: 0 },
+      utilization: {
+        gpu: 0,
+        cpu: 0,
+        ram: 0,
+        source: 'unavailable',
+      },
     };
   }
 
@@ -630,6 +702,21 @@ export class ZipCloudApi implements OnDestroy {
     this.mode.set('demo');
     this.status.set('demo');
     this.lastError.set(reason);
+    this.computeCapacity.set(null);
+    this.computePlans.set([]);
+    this.computeError.set(null);
+  }
+
+  private errorMessage(error: unknown): string {
+    if (typeof error === 'object' && error !== null && 'error' in error) {
+      const payload = (error as { error?: unknown }).error;
+      if (typeof payload === 'string') return payload;
+      if (typeof payload === 'object' && payload !== null && 'error' in payload) {
+        const message = (payload as { error?: unknown }).error;
+        if (typeof message === 'string') return message;
+      }
+    }
+    return 'The control plane did not return a compute response.';
   }
 
   private baseUrl(): string {

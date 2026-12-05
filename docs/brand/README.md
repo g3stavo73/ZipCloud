@@ -1,6 +1,6 @@
 # ZipCloud brand
 
-The mark is a cyan cloud split by a zipper: heavy cloud infrastructure, opened up and under control.
+The mark is a cyan cloud split by a zipper: cloud infrastructure opened up, measured and under control.
 
 ## Files
 

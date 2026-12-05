@@ -32,7 +32,7 @@ export class SettingsPage {
   ];
 
   readonly about = [
-    { label: 'Console version', value: '0.4.0' },
+    { label: 'Console version', value: '0.5.0' },
     { label: 'Frontend', value: 'Angular 22 · TypeScript' },
     { label: 'Reusable widgets', value: 'React 19 · @zipcloud/ui' },
     { label: 'Control plane', value: '.NET 8 minimal API' },

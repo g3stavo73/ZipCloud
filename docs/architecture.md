@@ -25,14 +25,30 @@
    checks running instances. If an instance is gone, or its provider fails two
    health checks, it stops the old instance when possible, provisions a
    replacement on the next healthy adapter and records the failover.
-7. Jobs are persisted queue records. A scheduler and node agent that execute
-   them are not implemented yet.
-8. Native modules (C++) are intended for Unreal / GPU work; the current
+7. Jobs are persisted queue records. When `ZIPCLOUD_JOB_EXECUTION=true`, a
+   background executor claims one queued job at a time, resolves a running
+   allocation for its profile, runs `avant run --json` through a bounded child
+   process, and stores the `avant.execution/v1` report in `jobs.result_json`.
+   Without the flag, jobs remain queued. Cancelling a job while AvanT is
+   running preserves the cancelled status; killing the child process is still
+   open.
+8. The AI-native path is separate from machine rental. `GET /compute/capacity`
+   runs `avant fabric --json` through `AvanTComputeProbe`, validates
+   `avant.fabric/v1` and returns measured CPU/accelerator pools and memory
+   domains. `POST /compute/plans` validates a workload request, rejects
+   unsupported workloads/frameworks/accelerator units, or asks AvanT for an
+   `avant.plan/v1` decision and stores it in `compute_plans`. A plan is not a
+   job and does not reserve capacity.
+9. Native modules (C++) are intended for Unreal / GPU work; the current
    `gpu_summary` function is a stub.
-9. Python scripts provision, benchmark and help train models; they are
-   scaffolds today.
-10. Stopping an allocation asks the original provider to release it and marks
+10. Python scripts provision, benchmark and help train models; they are
+    scaffolds today.
+11. Stopping an allocation asks the original provider to release it and marks
     the allocation stopped.
+12. The `zipcloud` Rust CLI (`core/`) is a first-class client of the same API.
+    It authenticates with a bearer token or `ZIPCLOUD_TOKEN`, supports JSON
+    output and documented exit codes, and keeps compute planning fail-closed:
+    a rejected plan exits 6 and is never reported as success.
 
 ## API contract (control plane ↔ dashboard)
 
@@ -52,16 +68,24 @@ allocation id.
 - `POST /machines/stop?all=true` → explicitly stops every active allocation
 - `POST /machines/{id}/stop`
 - `GET /jobs`, `POST /jobs`, `POST /jobs/{id}/cancel`, `POST /jobs/{id}/retry`
-- `GET /usage` → last 14 days
+- `GET /usage` → last 14 days, computed from allocation intervals
+- `GET /compute/contracts` → supported workloads, frameworks and AvanT contracts
+- `GET /compute/capacity` → validated `avant.fabric/v1` as typed JSON, or `503`
+- `GET /compute/plans`, `GET /compute/plans/{id}` → durable planning decisions
+- `POST /compute/plans` → validate and plan a workload request
 
 Jobs and usage are durable control-plane endpoints. The dashboard loads them
-after sign-in and posts dispatch, cancel and retry actions back to the API.
+after sign-in and posts dispatch, cancel and retry actions back to the API. Job
+results include `resultJson` when the AvanT executor is enabled. The Rust CLI
+uses the same contract; see [cli.md](cli.md).
 
 ## Storage
 
 SQLite is the current persistence layer. `ZIPCLOUD_DB` selects the path; the
-schema is created on startup. The next production step is PostgreSQL plus a
-durable queue, object storage for datasets/checkpoints and an OCI registry.
+schema is created on startup and `jobs.result_json` is added by a migration for
+existing databases. `compute_plans` stores tenant-scoped planning decisions,
+reasons and raw AvanT plan JSON. It is separate from `jobs` on purpose. The next production step is PostgreSQL plus a durable queue,
+object storage for datasets/checkpoints and an OCI registry.
 
 ## Security
 
@@ -90,9 +114,12 @@ durable queue, object storage for datasets/checkpoints and an OCI registry.
 
 ## Status
 
-Control plane 0.4.0: SQLite-backed allocations, jobs, users and refresh tokens;
-Microsoft and Google OIDC login; JWT access tokens; rotating refresh tokens;
-provider health checks and automatic failover of running allocations. RunPod and
-Lambda Cloud are real REST adapters, while the default remains a local
-development stub. RBAC, scheduling,
-execution, object storage and audit logging remain open.
+Control plane 0.5.0: SQLite-backed allocations, jobs, users, refresh tokens and
+compute plans; Microsoft and Google OIDC login; JWT access tokens; rotating
+refresh tokens; provider health checks and automatic failover of running
+allocations. RunPod and Lambda Cloud are real REST adapters, while the default
+remains a local development stub. The AI-native path reads `avant.fabric/v1`
+and persists `avant.plan/v1` decisions; an opt-in AvanT executor runs the
+bounded CPU workload and stores the versioned report. RBAC, GPU execution,
+reservations, cancellation, distributed scheduling, object storage and audit
+logging remain open. See [ai-native-architecture.md](ai-native-architecture.md).

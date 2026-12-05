@@ -17,6 +17,25 @@ ZIPCLOUD_API=http://localhost:5080 ./examples/auth-flow.sh
 The refresh token stays in the cookie jar; only the short-lived JWT is printed
 and sent in the `Authorization` header.
 
+## AvanT CPU job flow
+
+Build AvanT 0.2 or newer, then start the control plane with the executor enabled:
+
+```bash
+export ZIPCLOUD_ALLOW_DEV_LOGIN=true
+export ZIPCLOUD_JWT_KEY="$(openssl rand -base64 48)"
+export ZIPCLOUD_JOB_EXECUTION=true
+export AVANT_BIN=/absolute/path/to/AvanT-framework/build/dev/avant
+dotnet run --project control/ZipCloud.Control.csproj
+
+# In a second terminal:
+ZIPCLOUD_API=http://localhost:5080 ./examples/avant-job-flow.py
+```
+
+The script starts a local allocation, queues a training job, waits for the executor and prints
+the `avant.execution/v1` checksum and wall time. Without `ZIPCLOUD_JOB_EXECUTION=true`, the job
+stays queued instead of being marked failed.
+
 ## Microsoft Entra ID and Google Workspace
 
 Register these redirect URIs on the OIDC applications:

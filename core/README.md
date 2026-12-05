@@ -1,13 +1,25 @@
-# core — Rust
+# core — Rust CLI
 
-ZipCloud core CLI. The `zipcloud` binary talks to the control plane; scheduling and node-agent execution are not implemented yet.
-
-Build:
+`zipcloud` is the command-line client for the ZipCloud control plane. It manages machines and jobs,
+reports provider health and usage, and reads the measured AvanT compute fabric.
 
 ```bash
-cargo build
-cargo run -- status
-cargo run -- start --profile gpu-rtx4090
+cargo build --release
+./target/release/zipcloud --help
 ```
 
-Status: scaffold 0.1.0. The provider calls are TODO until the control plane is wired.
+Quick start against a local control plane:
+
+```bash
+export ZIPCLOUD_API=http://localhost:5080
+./target/release/zipcloud status
+./target/release/zipcloud auth dev-login --email operator@example.com --save
+./target/release/zipcloud profiles
+./target/release/zipcloud compute capacity
+./target/release/zipcloud compute plan --name cpu-ai --cpu-cores 2 --memory-mb 512
+```
+
+Full command reference, exit codes and JSON error shape: [docs/cli.md](../docs/cli.md).
+
+The binary is a client only. Job scheduling and node-agent execution remain in the control plane;
+the CLI never invents accelerator capacity and reports rejected plans as rejected.

@@ -112,15 +112,12 @@ public sealed class AuthService(
         return new AuthSession(access.Token, access.ExpiresIn, refreshToken, expiresAt);
     }
 
-    public User? ValidateRefreshToken(string token)
+    public User? ConsumeRefreshToken(string token)
     {
-        var record = store.GetRefreshToken(Hash(token));
-        if (record is null || record.RevokedAt is not null || record.ExpiresAt <= DateTimeOffset.UtcNow)
-        {
-            return null;
-        }
-
-        return store.GetUserById(record.UserId, options.TenantId);
+        var record = store.ConsumeRefreshToken(Hash(token), DateTimeOffset.UtcNow);
+        return record is null
+            ? null
+            : store.GetUserById(record.UserId, options.TenantId);
     }
 
     public void RevokeRefreshToken(string token) => store.RevokeRefreshToken(Hash(token));

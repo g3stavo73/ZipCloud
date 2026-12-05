@@ -91,7 +91,8 @@ public sealed record Job(
     DateTimeOffset? StartedAt,
     DateTimeOffset? FinishedAt,
     decimal Cost,
-    string? LastError);
+    string? LastError,
+    string? ResultJson = null);
 
 public static class AllocationStatus
 {

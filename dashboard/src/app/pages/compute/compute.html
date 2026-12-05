@@ -1,0 +1,374 @@
+<section class="page">
+  <header class="page-head">
+    <div>
+      <span class="eyebrow">AI fabric</span>
+      <h2>Artificial compute</h2>
+      <p class="lede">
+        Request logical AI capacity from AvanT. Every pool is backed by measured physical resources;
+        logical units never create CPUs, GPUs, RAM or VRAM.
+      </p>
+    </div>
+    <div class="page-actions">
+      <button class="btn" type="button" [disabled]="api.computeLoading()" (click)="refresh()">
+        <app-icon name="refresh" />
+        {{ api.computeLoading() ? 'Probing…' : 'Refresh fabric' }}
+      </button>
+    </div>
+  </header>
+
+  @if (api.mode() === 'demo') {
+    <div class="notice">
+      <app-icon name="alert" />
+      <span>
+        <strong>No measured fabric in demo mode.</strong> Connect an AvanT-backed control plane in
+        <a routerLink="/settings">Settings</a>. Demo data never contains fabricated capacity.
+      </span>
+    </div>
+  }
+
+  @if (api.computeError(); as error) {
+    <div class="notice notice--error">
+      <app-icon name="alert" />
+      <span>{{ error }}</span>
+    </div>
+  }
+
+  @if (capacity(); as fabric) {
+    <div class="stat-grid">
+      <article class="stat">
+        <div class="stat__top">
+          <span class="stat__label">CPU AI pool</span>
+          <span class="stat__icon stat__icon--blue"><app-icon name="cpu" /></span>
+        </div>
+        <div class="stat__value">
+          {{ cpuPool()?.availableUnits ?? 0 }}
+          <small>/ {{ cpuPool()?.totalUnits ?? 0 }} units</small>
+        </div>
+        <div class="stat__meta">worker threads backed by host CPU</div>
+      </article>
+      <article class="stat">
+        <div class="stat__top">
+          <span class="stat__label">Host AI memory</span>
+          <span class="stat__icon stat__icon--purple"><app-icon name="database" /></span>
+        </div>
+        <div class="stat__value">{{ bytes(fabric.hostMemoryAvailableBytes) }}</div>
+        <div class="stat__meta">available of {{ bytes(fabric.hostMemoryTotalBytes) }} host RAM</div>
+      </article>
+      <article class="stat">
+        <div class="stat__top">
+          <span class="stat__label">Accelerator pool</span>
+          <span class="stat__icon"><app-icon name="chip" /></span>
+        </div>
+        <div class="stat__value">{{ acceleratorPool()?.available ? 'Ready' : 'Unavailable' }}</div>
+        <div class="stat__meta">
+          {{ acceleratorPool()?.detail ?? 'No accelerator backend is compiled in.' }}
+        </div>
+      </article>
+      <article class="stat">
+        <div class="stat__top">
+          <span class="stat__label">Fabric contract</span>
+          <span class="stat__icon"><app-icon name="shield" /></span>
+        </div>
+        <div class="stat__value stat__value--small">{{ fabric.avantSchema }}</div>
+        <div class="stat__meta">{{ fabric.telemetry }} telemetry · source {{ fabric.source }}</div>
+      </article>
+    </div>
+
+    <div class="compute-grid">
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Logical compute pools</h3>
+            <p>Scheduling views over physical capacity</p>
+          </div>
+          <span class="tag tag--muted">{{ fabric.computePools.length }} pools</span>
+        </div>
+        <div class="card__body pool-list">
+          @for (pool of fabric.computePools; track pool.id) {
+            <div class="pool-row" [class.pool-row--off]="!pool.available">
+              <div class="pool-row__head">
+                <div>
+                  <strong>{{ pool.id }}</strong>
+                  <span>{{ pool.kind }} · {{ pool.unit }}</span>
+                </div>
+                <app-status-pill
+                  [status]="pool.available ? 'running' : 'idle'"
+                  [label]="pool.available ? 'Available' : 'Unavailable'"
+                />
+              </div>
+              <div class="pool-row__units">
+                <strong>{{ pool.availableUnits }}</strong>
+                <span>of {{ pool.totalUnits }} units</span>
+              </div>
+              <p>{{ pool.detail }}</p>
+              <div class="pool-tags">
+                <span class="tag tag--muted">source: {{ pool.source }}</span>
+                <span class="tag tag--muted">physical: {{ pool.physicalSource }}</span>
+                @if (pool.backend) {
+                  <span class="tag">backend: {{ pool.backend }}</span>
+                }
+                @for (item of pool.workloads; track item) {
+                  <span class="tag">{{ item }}</span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Memory domains</h3>
+            <p>Host RAM and device memory stay separate</p>
+          </div>
+        </div>
+        <div class="card__body pool-list">
+          @for (pool of fabric.memoryPools; track pool.id) {
+            <div class="pool-row" [class.pool-row--off]="!pool.available">
+              <div class="pool-row__head">
+                <div>
+                  <strong>{{ pool.id }}</strong>
+                  <span>{{ pool.domain }}</span>
+                </div>
+                <app-status-pill
+                  [status]="pool.available ? 'running' : 'idle'"
+                  [label]="pool.available ? 'Measured' : 'Unavailable'"
+                />
+              </div>
+              <div class="pool-row__units">
+                <strong>{{ bytes(pool.availableBytes) }}</strong>
+                <span>of {{ bytes(pool.totalBytes) }}</span>
+              </div>
+              <p>{{ pool.detail }}</p>
+              <div class="pool-tags">
+                <span class="tag tag--muted">{{ pool.source }}</span>
+                @if (pool.virtualized) {
+                  <span class="tag">virtualized</span>
+                }
+              </div>
+            </div>
+          }
+        </div>
+      </article>
+    </div>
+
+    <div class="compute-grid">
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Framework adapters</h3>
+            <p>What can actually run through AvanT today</p>
+          </div>
+        </div>
+        <div class="card__body adapter-list">
+          @for (adapter of fabric.frameworkAdapters; track adapter.id) {
+            <div class="adapter-row">
+              <div>
+                <strong>{{ adapter.id }}</strong>
+                <span>{{ adapter.detail }}</span>
+              </div>
+              <span class="tag" [class.tag--muted]="adapter.status !== 'implemented'">
+                {{ adapter.status }}
+              </span>
+            </div>
+          }
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card__head">
+          <div class="card__title">
+            <h3>Boundaries</h3>
+            <p>What this fabric does not claim</p>
+          </div>
+        </div>
+        <div class="card__body">
+          <ul class="limit-list">
+            @for (limitation of fabric.limitations; track limitation) {
+              <li><app-icon name="alert" [size]="14" /> {{ limitation }}</li>
+            }
+          </ul>
+          <div class="fabric-flags">
+            <span class="tag" [class.tag--muted]="!fabric.distributedExecution">
+              distributed: {{ fabric.distributedExecution ? 'on' : 'off' }}
+            </span>
+            <span class="tag" [class.tag--muted]="!fabric.reservations">
+              reservations: {{ fabric.reservations ? 'on' : 'off' }}
+            </span>
+            <span class="tag" [class.tag--muted]="!fabric.cancellation">
+              cancellation: {{ fabric.cancellation ? 'on' : 'off' }}
+            </span>
+          </div>
+        </div>
+      </article>
+    </div>
+  }
+
+  <div class="compute-grid">
+    <article class="card">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Request a plan</h3>
+          <p>Planning is side-effect free; it does not start a job</p>
+        </div>
+        <app-status-pill
+          [status]="api.mode() === 'live' ? 'running' : 'idle'"
+          [label]="api.mode() === 'live' ? 'AvanT reachable' : 'Offline'"
+        />
+      </div>
+      <div class="card__body">
+        <div class="field-row">
+          <div class="field">
+            <label for="plan-name">Plan name</label>
+            <input
+              id="plan-name"
+              class="input"
+              [ngModel]="planName()"
+              (ngModelChange)="setText(planName, $event)"
+            />
+          </div>
+          <div class="field">
+            <label for="plan-workload">Workload</label>
+            <select
+              id="plan-workload"
+              class="input"
+              [ngModel]="workload()"
+              (ngModelChange)="setText(workload, $event)"
+            >
+              <option value="cpu-matmul">cpu-matmul</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="plan-framework">Framework</label>
+            <select
+              id="plan-framework"
+              class="input"
+              [ngModel]="framework()"
+              (ngModelChange)="setText(framework, $event)"
+            >
+              <option value="native-cli">native-cli</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="plan-cores">CPU cores</label>
+            <input
+              id="plan-cores"
+              class="input"
+              type="number"
+              min="1"
+              [ngModel]="cpuCores()"
+              (ngModelChange)="setNumber(cpuCores, $event)"
+            />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="plan-memory">Memory (MB)</label>
+            <input
+              id="plan-memory"
+              class="input"
+              type="number"
+              min="1"
+              [ngModel]="memoryMb()"
+              (ngModelChange)="setNumber(memoryMb, $event)"
+            />
+          </div>
+          <div class="field">
+            <label for="plan-units">Artificial accelerator units</label>
+            <input
+              id="plan-units"
+              class="input"
+              type="number"
+              min="0"
+              [ngModel]="acceleratorUnits()"
+              (ngModelChange)="setNumber(acceleratorUnits, $event)"
+            />
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="plan-gpus">Physical GPU count</label>
+            <input
+              id="plan-gpus"
+              class="input"
+              type="number"
+              min="0"
+              [ngModel]="gpuCount()"
+              (ngModelChange)="setNumber(gpuCount, $event)"
+            />
+          </div>
+          <div class="field">
+            <label for="plan-vram">Physical VRAM (MB)</label>
+            <input
+              id="plan-vram"
+              class="input"
+              type="number"
+              min="0"
+              [ngModel]="vramMb()"
+              (ngModelChange)="setNumber(vramMb, $event)"
+            />
+          </div>
+        </div>
+        <p class="hint">
+          Artificial accelerator units are logical scheduling requests. With no accelerator backend
+          they are rejected, not silently mapped to CPU. Physical GPU and VRAM requests fail closed.
+        </p>
+        <button
+          class="btn btn--primary"
+          type="button"
+          [disabled]="submitting() || api.mode() !== 'live'"
+          (click)="submit()"
+        >
+          <app-icon name="bolt" />
+          {{ submitting() ? 'Planning…' : 'Request compute plan' }}
+        </button>
+
+        @if (lastPlan(); as plan) {
+          <div class="plan-result" [class.plan-result--rejected]="plan.status !== 'feasible'">
+            <div class="plan-result__head">
+              <strong>{{ plan.name }}</strong>
+              <app-status-pill [status]="planStatus(plan)" [label]="planLabel(plan)" />
+            </div>
+            <p>{{ planResources(plan) }}</p>
+            <ul>
+              @for (reason of plan.reasons; track reason) {
+                <li>{{ reason }}</li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+    </article>
+
+    <article class="card">
+      <div class="card__head">
+        <div class="card__title">
+          <h3>Plan history</h3>
+          <p>Durable planning decisions, not running jobs</p>
+        </div>
+        <span class="tag tag--muted">{{ api.computePlans().length }} plans</span>
+      </div>
+      <div class="card__body">
+        @if (api.computePlans().length === 0) {
+          <p class="hint">No compute plans yet. A live AvanT-backed control plane is required.</p>
+        } @else {
+          <div class="plan-list">
+            @for (plan of api.computePlans().slice(0, 8); track plan.id) {
+              <div class="plan-row">
+                <div class="plan-row__main">
+                  <strong>{{ plan.name }}</strong>
+                  <span>{{ planResources(plan) }} · {{ relative(plan.createdAt, api.now()) }}</span>
+                  <span class="plan-row__reason">{{ plan.reasons[0] }}</span>
+                </div>
+                <app-status-pill [status]="planStatus(plan)" [label]="planLabel(plan)" />
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </article>
+  </div>
+</section>

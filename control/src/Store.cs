@@ -1,4 +1,6 @@
+using System.Data;
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 
 namespace ZipCloud.Control;
@@ -71,6 +73,26 @@ public sealed class Store
             CREATE INDEX IF NOT EXISTS ix_jobs_tenant_queued
                 ON jobs (tenant_id, queued_at);
 
+            CREATE TABLE IF NOT EXISTS compute_plans (
+                id TEXT PRIMARY KEY,
+                tenant_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                workload TEXT NOT NULL,
+                framework TEXT NOT NULL,
+                cpu_cores INTEGER NOT NULL,
+                memory_mb INTEGER NOT NULL,
+                accelerator_units INTEGER NOT NULL,
+                gpu_count INTEGER NOT NULL,
+                vram_mb INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                plan_json TEXT NOT NULL,
+                reasons_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS ix_compute_plans_tenant_created
+                ON compute_plans (tenant_id, created_at);
+
             CREATE TABLE IF NOT EXISTS users (
                 id TEXT PRIMARY KEY,
                 tenant_id TEXT NOT NULL,
@@ -98,6 +120,31 @@ public sealed class Store
                 ON refresh_tokens (user_id, expires_at);
             """;
         command.ExecuteNonQuery();
+        EnsureColumn(connection, "jobs", "result_json", "TEXT NULL");
+    }
+
+    private static void EnsureColumn(
+        SqliteConnection connection,
+        string table,
+        string column,
+        string definition)
+    {
+        using var check = connection.CreateCommand();
+        check.CommandText = $"PRAGMA table_info({table});";
+        using (var reader = check.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+            }
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {definition};";
+        alter.ExecuteNonQuery();
     }
 
     public List<Allocation> ListAllocations(string tenantId, bool includeInactive = false)
@@ -196,7 +243,7 @@ public sealed class Store
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                   queued_at, started_at, finished_at, cost, last_error
+                   queued_at, started_at, finished_at, cost, last_error, result_json
             FROM jobs
             WHERE tenant_id = $tenant
             ORDER BY queued_at DESC;
@@ -217,7 +264,7 @@ public sealed class Store
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                   queued_at, started_at, finished_at, cost, last_error
+                   queued_at, started_at, finished_at, cost, last_error, result_json
             FROM jobs
             WHERE id = $id AND tenant_id = $tenant
             LIMIT 1;
@@ -235,10 +282,10 @@ public sealed class Store
         command.CommandText = """
             INSERT INTO jobs (
                 id, tenant_id, name, kind, profile_id, allocation_id, status, progress,
-                queued_at, started_at, finished_at, cost, last_error
+                queued_at, started_at, finished_at, cost, last_error, result_json
             ) VALUES (
                 $id, $tenant, $name, $kind, $profile, $allocation, $status, $progress,
-                $queued, $started, $finished, $cost, $error
+                $queued, $started, $finished, $cost, $error, $result
             );
             """;
         AddJobParameters(command, job);
@@ -261,10 +308,83 @@ public sealed class Store
                 started_at = $started,
                 finished_at = $finished,
                 cost = $cost,
-                last_error = $error
+                last_error = $error,
+                result_json = $result
             WHERE id = $id AND tenant_id = $tenant;
             """;
         AddJobParameters(command, job);
+        command.ExecuteNonQuery();
+    }
+
+    public List<ComputePlan> ListComputePlans(string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                   accelerator_units, gpu_count, vram_mb, status, plan_json,
+                   reasons_json, created_at
+            FROM compute_plans
+            WHERE tenant_id = $tenant
+            ORDER BY created_at DESC;
+            """;
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        var results = new List<ComputePlan>();
+        while (reader.Read())
+        {
+            results.Add(ReadComputePlan(reader));
+        }
+        return results;
+    }
+
+    public ComputePlan? GetComputePlan(string id, string tenantId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                   accelerator_units, gpu_count, vram_mb, status, plan_json,
+                   reasons_json, created_at
+            FROM compute_plans
+            WHERE id = $id AND tenant_id = $tenant
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$tenant", tenantId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadComputePlan(reader) : null;
+    }
+
+    public void InsertComputePlan(ComputePlan plan)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO compute_plans (
+                id, tenant_id, name, workload, framework, cpu_cores, memory_mb,
+                accelerator_units, gpu_count, vram_mb, status, plan_json,
+                reasons_json, created_at
+            ) VALUES (
+                $id, $tenant, $name, $workload, $framework, $cores, $memory,
+                $accelerators, $gpus, $vram, $status, $plan,
+                $reasons, $created
+            );
+            """;
+        command.Parameters.AddWithValue("$id", plan.Id);
+        command.Parameters.AddWithValue("$tenant", plan.TenantId);
+        command.Parameters.AddWithValue("$name", plan.Name);
+        command.Parameters.AddWithValue("$workload", plan.Workload);
+        command.Parameters.AddWithValue("$framework", plan.Framework);
+        command.Parameters.AddWithValue("$cores", plan.CpuCores);
+        command.Parameters.AddWithValue("$memory", plan.MemoryMb);
+        command.Parameters.AddWithValue("$accelerators", plan.AcceleratorUnits);
+        command.Parameters.AddWithValue("$gpus", plan.GpuCount);
+        command.Parameters.AddWithValue("$vram", plan.VramMb);
+        command.Parameters.AddWithValue("$status", plan.Status);
+        command.Parameters.AddWithValue("$plan", plan.PlanJson);
+        command.Parameters.AddWithValue("$reasons", JsonSerializer.Serialize(plan.Reasons));
+        command.Parameters.AddWithValue("$created", plan.CreatedAt.ToString("O", CultureInfo.InvariantCulture));
         command.ExecuteNonQuery();
     }
 
@@ -370,6 +490,53 @@ public sealed class Store
         return reader.Read() ? ReadRefreshToken(reader) : null;
     }
 
+    public RefreshTokenRecord? ConsumeRefreshToken(string tokenHash, DateTimeOffset now)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(IsolationLevel.Serializable);
+        using var select = connection.CreateCommand();
+        select.Transaction = transaction;
+        select.CommandText = """
+            SELECT id, user_id, token_hash, created_at, expires_at, revoked_at
+            FROM refresh_tokens
+            WHERE token_hash = $hash
+              AND revoked_at IS NULL
+              AND expires_at > $now
+            LIMIT 1;
+            """;
+        select.Parameters.AddWithValue("$hash", tokenHash);
+        select.Parameters.AddWithValue("$now", now.ToString("O", CultureInfo.InvariantCulture));
+
+        RefreshTokenRecord? record;
+        using (var reader = select.ExecuteReader())
+        {
+            record = reader.Read() ? ReadRefreshToken(reader) : null;
+        }
+        if (record is null)
+        {
+            transaction.Rollback();
+            return null;
+        }
+
+        using var update = connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = """
+            UPDATE refresh_tokens
+            SET revoked_at = $now
+            WHERE id = $id AND revoked_at IS NULL;
+            """;
+        update.Parameters.AddWithValue("$now", now.ToString("O", CultureInfo.InvariantCulture));
+        update.Parameters.AddWithValue("$id", record.Id);
+        if (update.ExecuteNonQuery() != 1)
+        {
+            transaction.Rollback();
+            return null;
+        }
+
+        transaction.Commit();
+        return record;
+    }
+
     public void RevokeRefreshToken(string tokenHash)
     {
         using var connection = Open();
@@ -426,7 +593,25 @@ public sealed class Store
             reader.IsDBNull(9) ? null : DateTimeOffset.Parse(reader.GetString(9), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             reader.IsDBNull(10) ? null : DateTimeOffset.Parse(reader.GetString(10), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
             (decimal)reader.GetDouble(11),
-            reader.IsDBNull(12) ? null : reader.GetString(12));
+            reader.IsDBNull(12) ? null : reader.GetString(12),
+            reader.IsDBNull(13) ? null : reader.GetString(13));
+
+    private static ComputePlan ReadComputePlan(SqliteDataReader reader) =>
+        new(
+            reader.GetString(0),
+            reader.GetString(1),
+            reader.GetString(2),
+            reader.GetString(3),
+            reader.GetString(4),
+            reader.GetInt32(5),
+            reader.GetInt64(6),
+            reader.GetInt32(7),
+            reader.GetInt32(8),
+            reader.GetInt32(9),
+            reader.GetString(10),
+            JsonSerializer.Deserialize<string[]>(reader.GetString(12)) ?? [],
+            reader.GetString(11),
+            DateTimeOffset.Parse(reader.GetString(13), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind));
 
     private static User ReadUser(SqliteDataReader reader) =>
         new(
@@ -487,5 +672,6 @@ public sealed class Store
         command.Parameters.AddWithValue("$finished", (object?)job.FinishedAt?.ToString("O", CultureInfo.InvariantCulture) ?? DBNull.Value);
         command.Parameters.AddWithValue("$cost", (double)job.Cost);
         command.Parameters.AddWithValue("$error", (object?)job.LastError ?? DBNull.Value);
+        command.Parameters.AddWithValue("$result", (object?)job.ResultJson ?? DBNull.Value);
     }
 }

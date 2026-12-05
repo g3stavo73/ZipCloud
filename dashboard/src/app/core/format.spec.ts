@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatBytes,
   formatClock,
   formatDuration,
   formatHours,
@@ -14,6 +15,8 @@ describe('format helpers', () => {
     expect(formatMoney(1234.5)).toBe('$1,234.50');
     expect(formatHours(3.45)).toBe('3.5 h');
     expect(formatPercent(64.2)).toBe('64%');
+    expect(formatBytes(4_294_967_296)).toBe('4.0 GiB');
+    expect(formatBytes(524_288_000)).toBe('500 MiB');
   });
 
   it('formats durations and clocks', () => {

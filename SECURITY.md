@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.1.x   | Yes       |
+| 0.5.x   | Yes       |
+| 0.1.x   | No        |
 
 ## Reporting a vulnerability
 
@@ -17,7 +18,7 @@ report and coordinate disclosure.
 
 ## Scope
 
-In scope: the Angular console, `@zipcloud/ui`, the C# control plane and the Rust agent.
+In scope: the Angular console, `@zipcloud/ui`, the C# control plane, the AvanT compute probe and the Rust agent.
 
 Out of scope: vulnerabilities in third-party GPU providers, Terraform providers or upstream dependencies that
 are already fixed in a supported release. Report those upstream first.
@@ -34,6 +35,11 @@ issues signed JWT access tokens, and rotates hashed refresh tokens on every use.
 `ZIPCLOUD_JWT_KEY` in production; without it the service generates an ephemeral key and invalidates all
 tokens on restart. `ZIPCLOUD_API_KEY` remains an optional service-to-service credential via `X-API-Key`.
 
-Role-based authorization, tenant administration, network policy and audit logging are not complete, and
-the local development provider does not rent real machines. Do not expose the control plane to the public
-internet until those controls are in place.
+The compute probe invokes AvanT without a shell, validates `avant.fabric/v1` and `avant.plan/v1`, and
+bounds the process with `ZIPCLOUD_AVANT_PROBE_TIMEOUT_SECONDS`. It never passes provider credentials to
+AvanT and returns `503` rather than inventing capacity when AvanT is missing or invalid.
+
+Role-based authorization, tenant administration, rate limits, network policy and audit logging are not
+complete, and the local development provider does not rent real machines. A free execution tier must not
+be exposed without quotas and abuse controls. Do not expose the control plane to the public internet until
+those controls are in place.

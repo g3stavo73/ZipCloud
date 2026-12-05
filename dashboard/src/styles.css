@@ -934,6 +934,28 @@ a {
   color: var(--muted);
 }
 
+.utilization-unavailable {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 14px 0 4px;
+  padding: 16px 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.utilization-unavailable strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.utilization-unavailable small {
+  max-width: 46ch;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
 .machine-live__foot {
   display: flex;
   align-items: center;

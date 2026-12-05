@@ -7,7 +7,7 @@
       <span class="eyebrow">Console overview</span>
       <h2>{{ greeting() }}</h2>
       <p class="lede">
-        Your heavy cloud at a glance — machines, jobs and live spend, without the noise.
+        Your AI compute at a glance — fabric, machines, jobs and live spend, without the noise.
       </p>
     </div>
     <div class="page-actions">
@@ -88,40 +88,48 @@
           <span class="chip"><app-icon name="globe" /> {{ machine.region }}</span>
         </div>
 
-        <div class="ring-row">
-          <div class="ring-cell">
-            <zipcloud-usage-ring
-              [attr.value]="machine.utilization.gpu"
-              caption="GPU"
-              label="GPU utilization"
-              size="88"
-              stroke="7"
-            ></zipcloud-usage-ring>
-            <span>GPU</span>
+        @if (machine.utilization.source === 'unavailable') {
+          <div class="utilization-unavailable">
+            <span class="eyebrow">Utilization</span>
+            <strong>Not reported by the control plane</strong>
+            <small>CPU, GPU and memory telemetry is not measured yet.</small>
           </div>
-          <div class="ring-cell">
-            <zipcloud-usage-ring
-              [attr.value]="machine.utilization.cpu"
-              caption="CPU"
-              label="CPU utilization"
-              size="88"
-              stroke="7"
-              accent="var(--blue)"
-            ></zipcloud-usage-ring>
-            <span>CPU</span>
+        } @else {
+          <div class="ring-row">
+            <div class="ring-cell">
+              <zipcloud-usage-ring
+                [attr.value]="machine.utilization.gpu"
+                caption="GPU"
+                label="GPU utilization"
+                size="88"
+                stroke="7"
+              ></zipcloud-usage-ring>
+              <span>GPU</span>
+            </div>
+            <div class="ring-cell">
+              <zipcloud-usage-ring
+                [attr.value]="machine.utilization.cpu"
+                caption="CPU"
+                label="CPU utilization"
+                size="88"
+                stroke="7"
+                accent="var(--blue)"
+              ></zipcloud-usage-ring>
+              <span>CPU</span>
+            </div>
+            <div class="ring-cell">
+              <zipcloud-usage-ring
+                [attr.value]="machine.utilization.ram"
+                caption="RAM"
+                label="Memory utilization"
+                size="88"
+                stroke="7"
+                accent="var(--purple)"
+              ></zipcloud-usage-ring>
+              <span>Memory</span>
+            </div>
           </div>
-          <div class="ring-cell">
-            <zipcloud-usage-ring
-              [attr.value]="machine.utilization.ram"
-              caption="RAM"
-              label="Memory utilization"
-              size="88"
-              stroke="7"
-              accent="var(--purple)"
-            ></zipcloud-usage-ring>
-            <span>Memory</span>
-          </div>
-        </div>
+        }
 
         <div class="machine-live__foot">
           <div class="live-cost">
@@ -271,6 +279,14 @@
         </div>
       </div>
       <div class="card__body quick-actions">
+        <a class="quick-action" routerLink="/compute">
+          <span class="quick-action__icon"><app-icon name="cpu" /></span>
+          <span class="quick-action__text">
+            <strong>Plan AI capacity</strong>
+            <span>Measured fabric · explicit accelerator limits</span>
+          </span>
+          <app-icon name="chevron-right" />
+        </a>
         <button class="quick-action" type="button" (click)="startRecommended()">
           <span class="quick-action__icon"><app-icon name="bolt" /></span>
           <span class="quick-action__text">

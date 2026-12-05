@@ -19,10 +19,13 @@ export interface MachineProfile {
   available: boolean;
 }
 
+export type UtilizationSource = 'demo' | 'measured' | 'unavailable';
+
 export interface Utilization {
   gpu: number;
   cpu: number;
   ram: number;
+  source: UtilizationSource;
 }
 
 export interface Machine {
@@ -54,6 +57,7 @@ export interface Job {
   startedAt?: string;
   finishedAt?: string;
   cost: number;
+  resultJson?: string;
 }
 
 export interface DailyUsage {
@@ -92,6 +96,7 @@ export interface ControlJob {
   finishedAt?: string;
   cost: number;
   lastError?: string;
+  resultJson?: string;
 }
 
 export interface ControlMachine {
@@ -118,6 +123,86 @@ export interface NewJobRequest {
   name: string;
   kind: JobKind;
   profileId: string;
+}
+
+export interface ComputePool {
+  id: string;
+  kind: string;
+  unit: string;
+  backend: string;
+  source: string;
+  physicalSource: string;
+  totalUnits: number;
+  availableUnits: number;
+  available: boolean;
+  workloads: string[];
+  frameworkAdapters: string[];
+  detail: string;
+}
+
+export interface ComputeMemoryPool {
+  id: string;
+  domain: string;
+  source: string;
+  totalBytes: number;
+  availableBytes: number;
+  available: boolean;
+  virtualized: boolean;
+  detail: string;
+}
+
+export interface ComputeFrameworkAdapter {
+  id: string;
+  status: string;
+  detail: string;
+}
+
+export interface ComputeCapacity {
+  schema: string;
+  generatedAt: string;
+  source: string;
+  avantSchema: string;
+  logicalCores: number;
+  hostMemoryTotalBytes: number;
+  hostMemoryAvailableBytes: number;
+  computePools: ComputePool[];
+  memoryPools: ComputeMemoryPool[];
+  frameworkAdapters: ComputeFrameworkAdapter[];
+  workloads: string[];
+  distributedExecution: boolean;
+  reservations: boolean;
+  cancellation: boolean;
+  telemetry: string;
+  limitations: string[];
+}
+
+export type ComputePlanStatus = 'feasible' | 'rejected';
+
+export interface ComputePlan {
+  id: string;
+  name: string;
+  workload: string;
+  framework: string;
+  cpuCores: number;
+  memoryMb: number;
+  acceleratorUnits: number;
+  gpuCount: number;
+  vramMb: number;
+  status: ComputePlanStatus;
+  reasons: string[];
+  planJson: string;
+  createdAt: string;
+}
+
+export interface NewComputePlanRequest {
+  name: string;
+  workload: string;
+  framework: string;
+  cpuCores: number;
+  memoryMb: number;
+  acceleratorUnits: number;
+  gpuCount: number;
+  vramMb: number;
 }
 
 export interface Toast {

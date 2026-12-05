@@ -26,6 +26,12 @@ export function formatPreciseMoney(value: number): string {
   return preciseMoney.format(value);
 }
 
+export function formatBytes(value: number): string {
+  const gib = value / 1024 ** 3;
+  if (gib >= 1) return `${gib.toFixed(1)} GiB`;
+  return `${(value / 1024 ** 2).toFixed(0)} MiB`;
+}
+
 export function formatNumber(value: number, digits = 0): string {
   return value.toLocaleString('en-US', {
     minimumFractionDigits: digits,

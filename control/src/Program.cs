@@ -42,6 +42,13 @@ builder.Services.AddSingleton(serviceProvider =>
         serviceProvider.GetRequiredService<AuthOptions>().TenantId,
         serviceProvider.GetRequiredService<ILogger<ProviderReconciler>>()));
 builder.Services.AddHostedService<ProviderHealthMonitor>();
+builder.Services.AddSingleton<IAvanTComputeProbe, AvanTComputeProbe>();
+builder.Services.AddSingleton<ComputePlanner>();
+if (builder.Configuration.GetValue<bool>("ZIPCLOUD_JOB_EXECUTION"))
+{
+    builder.Services.AddSingleton<IAvanTRunner, AvanTRunner>();
+    builder.Services.AddHostedService<JobExecutor>();
+}
 
 var app = builder.Build();
 var store = app.Services.GetRequiredService<Store>();
@@ -51,6 +58,41 @@ var tenantId = authOptions.TenantId;
 
 var profiles = Catalog.Profiles;
 Profile? FindProfile(string id) => Catalog.FindProfile(id);
+
+ComputePlanDto ToComputePlanDto(ComputePlan plan) =>
+    new(
+        plan.Id,
+        plan.Name,
+        plan.Workload,
+        plan.Framework,
+        plan.CpuCores,
+        plan.MemoryMb,
+        plan.AcceleratorUnits,
+        plan.GpuCount,
+        plan.VramMb,
+        plan.Status,
+        plan.Reasons,
+        plan.PlanJson,
+        plan.CreatedAt);
+
+ComputeCapacityDto ToComputeCapacityDto(AvanTFabric fabric) =>
+    new(
+        "zipcloud.compute.capacity/v1",
+        fabric.GeneratedAt,
+        "avant",
+        fabric.Schema,
+        fabric.LogicalCores,
+        fabric.HostMemoryTotalBytes,
+        fabric.HostMemoryAvailableBytes,
+        fabric.ComputePools,
+        fabric.MemoryPools,
+        fabric.FrameworkAdapters,
+        fabric.Workloads,
+        fabric.DistributedExecution,
+        fabric.Reservations,
+        fabric.Cancellation,
+        fabric.Telemetry,
+        fabric.Limitations);
 
 AllocationDto ToDto(Allocation allocation) =>
     new(
@@ -82,7 +124,7 @@ app.MapGet("/health", () => Results.Ok(new
 {
     service = "zipcloud-control",
     status = "ok",
-    version = "0.4.0",
+    version = "0.5.0",
     providers = providerRegistry.Statuses,
     authRequired = true,
 }));
@@ -91,19 +133,112 @@ var secured = app.MapGroup(string.Empty).RequireAuthorization();
 
 secured.MapGet("/providers", () => Results.Ok(providerRegistry.Statuses));
 
-secured.MapGet("/profiles", () => Results.Ok(profiles.Select(profile => new
+secured.MapGet("/compute/contracts", () => Results.Ok(new
 {
-    id = profile.Id,
-    name = profile.Name,
-    gpu = profile.Gpu,
-    vramGb = profile.VramGb,
-    cpu = profile.Cpu,
-    ramGb = profile.RamGb,
-    storageGb = profile.StorageGb,
-    hourlyRate = profile.HourlyRate,
-    region = profile.Region,
-    available = true,
-})));
+    schema = "zipcloud.compute.contracts/v1",
+    avantContracts = ComputeCatalog.AvanTContracts,
+    workloads = new[]
+    {
+        new
+        {
+            id = ComputeCatalog.CpuMatmulWorkload,
+            status = "implemented",
+            detail = "Deterministic CPU matrix multiplication with a measured checksum.",
+        },
+    },
+    frameworks = new[]
+    {
+        new
+        {
+            id = ComputeCatalog.NativeCliFramework,
+            status = "implemented",
+            detail = "Versioned AvanT CLI JSON contracts over a process boundary.",
+        },
+        new
+        {
+            id = "pytorch",
+            status = "proposed",
+            detail = "No torch.cuda shim or PyTorch backend is implemented.",
+        },
+    },
+    artificialAccelerators = new
+    {
+        status = "unavailable",
+        detail = "No accelerator backend is compiled in; requests are rejected rather than mapped to CPU.",
+    },
+}));
+
+secured.MapGet("/compute/capacity", async (
+    IAvanTComputeProbe probe,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var fabric = await probe.GetFabricAsync(cancellationToken);
+        return Results.Ok(ToComputeCapacityDto(fabric));
+    }
+    catch (AvanTProbeException error)
+    {
+        return Results.Json(
+            new { error = error.Message, code = "avant.unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapGet("/compute/plans", () =>
+    Results.Ok(store.ListComputePlans(tenantId).Select(ToComputePlanDto)));
+
+secured.MapGet("/compute/plans/{id}", (string id) =>
+{
+    var plan = store.GetComputePlan(id, tenantId);
+    return plan is null
+        ? Results.NotFound(new { error = $"unknown compute plan: {id}" })
+        : Results.Ok(ToComputePlanDto(plan));
+});
+
+secured.MapPost("/compute/plans", async (
+    ComputePlanRequest request,
+    ComputePlanner planner,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var plan = await planner.PlanAsync(tenantId, request, cancellationToken);
+        return Results.Created($"/compute/plans/{plan.Id}", ToComputePlanDto(plan));
+    }
+    catch (ComputeRequestException error)
+    {
+        return Results.BadRequest(new { error = error.Message });
+    }
+    catch (AvanTProbeException error)
+    {
+        return Results.Json(
+            new { error = error.Message, code = "avant.unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
+
+secured.MapGet("/profiles", () =>
+{
+    var statuses = providerRegistry.Statuses;
+    var requestable = statuses.Any(status => status.Configured);
+    var healthy = statuses.Any(status => status.Configured && status.Available);
+    return Results.Ok(profiles.Select(profile => new
+    {
+        id = profile.Id,
+        name = profile.Name,
+        gpu = profile.Gpu,
+        vramGb = profile.VramGb,
+        cpu = profile.Cpu,
+        ramGb = profile.RamGb,
+        storageGb = profile.StorageGb,
+        hourlyRate = profile.HourlyRate,
+        region = profile.Region,
+        available = healthy,
+        requestable,
+        availabilitySource = "provider-health",
+    }));
+});
 
 secured.MapGet("/machines", (HttpRequest request) =>
 {
@@ -401,34 +536,9 @@ secured.MapPost("/jobs/{id}/retry", (string id) =>
 
 secured.MapGet("/usage", () =>
 {
-    var today = DateOnly.FromDateTime(DateTime.UtcNow);
     var allocations = store.ListAllocations(tenantId, includeInactive: true);
     var jobs = store.ListJobs(tenantId);
-
-    return Results.Ok(Enumerable.Range(0, 14).Select(offset =>
-    {
-        var date = today.AddDays(offset - 13);
-        var isToday = offset == 13;
-        var running = allocations
-            .Where(allocation => isToday &&
-                allocation.Status == AllocationStatus.Running &&
-                allocation.StartedAt is not null)
-            .ToArray();
-        var hours = running.Sum(allocation =>
-            Math.Max(0, (DateTimeOffset.UtcNow - allocation.StartedAt!.Value).TotalHours));
-        var cost = running.Sum(allocation =>
-            (decimal)Math.Max(0, (DateTimeOffset.UtcNow - allocation.StartedAt!.Value).TotalHours) *
-            allocation.HourlyRate);
-
-        return new
-        {
-            date = date.ToString("yyyy-MM-dd"),
-            label = date.ToString("MMM d"),
-            hours = Math.Round(hours, 1),
-            cost = Math.Round(cost, 2),
-            jobs = jobs.Count(job => DateOnly.FromDateTime(job.QueuedAt.UtcDateTime) == date),
-        };
-    }));
+    return Results.Ok(UsageCalculator.Build(allocations, jobs, DateTimeOffset.UtcNow));
 });
 
 app.Run();

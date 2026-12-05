@@ -4,7 +4,7 @@
       <img src="zipcloud-logo.svg" alt="" />
       <span>
         <strong>ZipCloud</strong>
-        <small>Heavy cloud</small>
+        <small>AI compute cloud</small>
       </span>
     </a>
     <button
@@ -27,8 +27,8 @@
       </div>
       <h1 id="auth-title">Sign in to ZipCloud</h1>
       <p class="auth__lede">
-        Rent GPU capacity, dispatch jobs and watch spend from one control plane. Use your work
-        identity to continue.
+        Plan AI capacity, dispatch workloads and inspect measured compute from one control plane.
+        Use your work identity to continue.
       </p>
 
       @if (error()) {
@@ -149,13 +149,16 @@
     </section>
 
     <aside class="auth__aside">
-      <span class="auth__aside-label">One control plane</span>
-      <h2>Capacity when you need it. Identity you already trust.</h2>
+      <span class="auth__aside-label">Measured by design</span>
+      <h2>AI capacity you can reason about. Identity you already trust.</h2>
       <ul>
         <li><app-icon name="check" [size]="15" /> Microsoft Entra ID and Google Workspace</li>
         <li><app-icon name="check" [size]="15" /> JWT access tokens and rotating refresh tokens</li>
         <li>
           <app-icon name="check" [size]="15" /> Provider health checks with automatic failover
+        </li>
+        <li>
+          <app-icon name="check" [size]="15" /> Measured fabric with explicit accelerator limits
         </li>
       </ul>
       <div class="auth__aside-foot">
@@ -166,7 +169,7 @@
   </main>
 
   <footer class="auth__foot">
-    <span>ZipCloud console v0.4.0</span>
+    <span>ZipCloud console v0.5.0</span>
     <a href="https://github.com/g3stavo73/ZipCloud" target="_blank" rel="noreferrer noopener">
       GitHub
       <app-icon name="external" [size]="11" />

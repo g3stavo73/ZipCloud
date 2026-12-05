@@ -68,7 +68,7 @@ public static class AuthEndpoints
                     return Results.Unauthorized();
                 }
 
-                var user = authService.ValidateRefreshToken(refreshToken);
+                var user = authService.ConsumeRefreshToken(refreshToken);
                 if (user is null)
                 {
                     context.Response.Cookies.Delete(
@@ -78,7 +78,6 @@ public static class AuthEndpoints
                     return Results.Unauthorized();
                 }
 
-                authService.RevokeRefreshToken(refreshToken);
                 return SessionResponse(context, options, authService, user);
             })
             .AllowAnonymous();
