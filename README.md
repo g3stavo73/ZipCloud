@@ -29,7 +29,8 @@ Rent GPU machines by the minute, watch the meter, and keep the fleet under contr
 - **Reusable widgets** — the same React sparkline and usage ring ship as framework-agnostic custom elements for Angular.
 
 The console runs against realistic demo data out of the box. When the C# control plane is reachable, it switches
-to live machine data and health checks. Jobs, usage and invoices stay in demo mode until those endpoints land.
+to live machine data and health checks. Jobs, usage and invoices stay in demo mode until the console is switched
+to the corresponding control-plane endpoints.
 
 ## Console tour
 
@@ -169,7 +170,8 @@ More detail: [docs/architecture.md](docs/architecture.md). Brand assets and pale
 ## Status
 
 The frontend is functional end-to-end against demo data. Machine list, start and stop are wired to the C# control
-plane; job, usage and invoice APIs, real provider provisioning, authentication and invoice ingestion remain backend work.
+plane. Jobs and usage endpoints exist there but the console still runs them in demo mode; invoice APIs, real
+provider provisioning and authentication remain backend work.
 
 ## License
 
