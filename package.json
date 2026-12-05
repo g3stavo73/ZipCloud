@@ -11,6 +11,7 @@
   "scripts": {
     "dev": "npm run build -w @zipcloud/ui && npm run start -w @zipcloud/dashboard",
     "build": "npm run build -w @zipcloud/ui && npm run build -w @zipcloud/dashboard",
+    "pretest": "npm run build -w @zipcloud/ui",
     "test": "npm run test -w @zipcloud/ui && npm run test -w @zipcloud/dashboard",
     "typecheck": "npm run typecheck -w @zipcloud/ui && npm run typecheck -w @zipcloud/dashboard",
     "format": "prettier --write \"**/*.{ts,tsx,html,css,json,md,yml,yaml}\"",
