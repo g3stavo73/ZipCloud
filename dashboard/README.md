@@ -1,7 +1,8 @@
 # ZipCloud dashboard
 
-Angular 22 control panel for the ZipCloud GPU rental platform. It covers the fleet, workload queue, billing
-and workspace settings, and runs against demo data until the control plane is reachable.
+Angular 22 control panel for the ZipCloud AI-native artificial computing cloud. It covers the measured
+compute fabric, fleet, workload queue, billing and workspace settings, and runs against demo data until
+the control plane is reachable.
 
 ## Run
 
@@ -26,9 +27,9 @@ The app is served at <http://localhost:4200>. `/api` is proxied to `http://local
 ```
 src/app/
 ├── core/       models, demo data, formatting, theme, toasts, ZipCloudApi
-├── shared/     icon, status pill, stat card, modal, toast host
-├── pages/      overview, machines, jobs, billing, settings
-├── app.ts      shell with sidebar, top bar and router outlet
+├── shared/     icon, command palette, status pill, stat card, modal, toast host
+├── pages/      overview, compute, machines, jobs, billing, settings
+├── app.ts      shell with sidebar, top bar, palette shortcut and router outlet
 └── app.routes.ts
 ```
 
@@ -37,6 +38,12 @@ src/app/
 `ZipCloudApi` is the single data boundary. It probes the control plane (`/health`), falls back to in-memory
 demo data, persists the API base URL and monthly budget in `localStorage`, and advances demo machines and jobs
 on a one-second tick.
+
+## Keyboard
+
+`Ctrl/Cmd K` opens the command palette. It searches navigation targets and workspace actions, supports
+arrow-key selection, `Enter` to run and `Esc` to close. The same palette is available from the top-bar
+search button.
 
 ## Scripts
 

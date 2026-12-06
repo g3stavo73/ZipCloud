@@ -100,6 +100,17 @@
         </div>
 
         <div class="topbar__actions">
+          <button
+            class="command-trigger"
+            type="button"
+            aria-label="Open command palette"
+            title="Command palette (Ctrl/Cmd K)"
+            (click)="openPalette()"
+          >
+            <app-icon name="search" [size]="15" />
+            <span>Search</span>
+            <kbd>⌘K</kbd>
+          </button>
           <span
             [class]="'conn-pill conn-pill--' + api.mode()"
             [attr.title]="api.lastError() ?? 'Control plane connected'"
@@ -144,5 +155,11 @@
     </div>
 
     <app-toast-host />
+    <app-command-palette
+      [open]="paletteOpen()"
+      [commands]="paletteCommands()"
+      (closed)="paletteOpen.set(false)"
+      (selected)="runCommand($event)"
+    />
   </div>
 }

@@ -23,6 +23,8 @@ All notable changes to ZipCloud are recorded here. The format follows
 - Monochrome ASCII cloud-and-zipper mark at the interactive entry point, after a successful
   `scripts/install-cli.sh` install, and through `zipcloud --logo`. JSON and piped output never
   receive the mark.
+- Keyboard-first command palette (`Ctrl/Cmd K`) covering navigation, theme switching, live data
+  reconnects and sign-out, with filtering, arrow-key selection and an empty state.
 
 ### Changed
 

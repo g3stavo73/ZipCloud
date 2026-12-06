@@ -1,0 +1,62 @@
+@if (open()) {
+  <div class="palette-backdrop" (click)="close()"></div>
+  <section
+    class="palette"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Command palette"
+    (keydown)="onKeydown($event)"
+  >
+    <div class="palette__search">
+      <app-icon name="search" [size]="17" />
+      <input
+        #search
+        type="text"
+        [value]="query()"
+        (input)="onQuery($event)"
+        placeholder="Search pages and actions"
+        aria-label="Search commands"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <kbd>esc</kbd>
+    </div>
+
+    <div class="palette__results" role="listbox" aria-label="Commands">
+      @if (filtered().length === 0) {
+        <div class="palette__empty">
+          <app-icon name="search" [size]="20" />
+          <strong>No matching commands</strong>
+          <span>Try a page name such as machines, jobs or billing.</span>
+        </div>
+      }
+      @for (command of filtered(); track command.id; let index = $index) {
+        <button
+          type="button"
+          class="palette__item"
+          [class.is-active]="index === activeIndex()"
+          role="option"
+          [attr.aria-selected]="index === activeIndex()"
+          (click)="choose(command)"
+          (mouseenter)="setActive(index)"
+        >
+          <span class="palette__icon"><app-icon [name]="command.icon" [size]="16" /></span>
+          <span class="palette__meta">
+            <strong>{{ command.label }}</strong>
+            <span>{{ command.hint }}</span>
+          </span>
+          <span class="palette__group">{{ command.group }}</span>
+          @if (index === activeIndex()) {
+            <span class="palette__enter" aria-hidden="true">↵</span>
+          }
+        </button>
+      }
+    </div>
+
+    <footer class="palette__foot">
+      <span><kbd>↑</kbd><kbd>↓</kbd> Navigate</span>
+      <span><kbd>↵</kbd> Select</span>
+      <span><kbd>esc</kbd> Close</span>
+    </footer>
+  </section>
+}

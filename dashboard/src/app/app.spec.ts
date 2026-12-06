@@ -31,4 +31,17 @@ describe('App shell', () => {
 
     expect(element.querySelector('.topbar h1')?.textContent).toContain('Overview');
   });
+
+  it('opens the command palette from the keyboard shortcut', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    const element = fixture.nativeElement as HTMLElement;
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
+    fixture.detectChanges();
+
+    expect(element.querySelector('.palette')).not.toBeNull();
+    expect(element.querySelectorAll('.palette__item').length).toBeGreaterThan(0);
+    expect(element.textContent).toContain('Reconnect control plane');
+  });
 });

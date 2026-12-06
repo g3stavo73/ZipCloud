@@ -32,6 +32,7 @@ keep conventional GPU machines as a fallback rather than the product identity.
 - **Workload queue** — dispatch Unreal, training, build and render jobs, then filter, search, cancel or retry them.
 - **Cost control** — daily spend chart, monthly budget meter, workload mix and CSV export.
 - **Workspace settings** — control-plane URL, pinned demo mode, theme, budget and JSON snapshot export.
+- **Keyboard-first navigation** — a `Ctrl/Cmd K` command palette for every page, theme switching and live reconnects.
 - **Responsive by default** — dark and light themes, down to a 390 px phone viewport.
 - **Reusable widgets** — the same React sparkline and usage ring ship as framework-agnostic custom elements for Angular.
 
